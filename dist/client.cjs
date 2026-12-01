@@ -4674,187 +4674,253 @@ function useMutation(options, queryClient) {
 var import_dist = require_dist();
 /** @method get */
 async function getApiSupermeshProject(config) {
-	return (await fetch("/api/supermesh/project", { ...config })).json();
+	const response = await fetch("/api/supermesh/project", { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method post */
 async function postApiSupermeshProject(config) {
-	return (await fetch("/api/supermesh/project", {
+	const response = await fetch("/api/supermesh/project", {
 		method: "POST",
 		...config
-	})).json();
+	});
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method patch */
 async function patchApiSupermeshProjectId(paths, body, config) {
-	return (await fetch(`/api/supermesh/project/${paths.id}`, {
+	const response = await fetch(`/api/supermesh/project/${paths.id}`, {
 		headers: { "Content-Type": "application/json" },
 		method: "PATCH",
 		body: JSON.stringify(body),
 		...config
-	})).json();
+	});
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method post */
 async function postApiSupermeshRepository(body, config) {
-	return (await fetch("/api/supermesh/repository", {
+	const response = await fetch("/api/supermesh/repository", {
 		headers: { "Content-Type": "application/json" },
 		method: "POST",
 		body: JSON.stringify(body),
 		...config
-	})).json();
+	});
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshTicket(query, config) {
 	const querystr = new URLSearchParams(Object.entries(query || {}));
-	return (await fetch(`/api/supermesh/ticket?${querystr}`, { ...config })).json();
+	const response = await fetch(`/api/supermesh/ticket?${querystr}`, { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshTicketCount(config) {
-	return (await fetch("/api/supermesh/ticket/count", { ...config })).json();
+	const response = await fetch("/api/supermesh/ticket/count", { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshTicketId(paths, config) {
-	return (await fetch(`/api/supermesh/ticket/${paths.id}`, { ...config })).json();
+	const response = await fetch(`/api/supermesh/ticket/${paths.id}`, { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method patch */
 async function patchApiSupermeshTicketId(paths, body, config) {
-	return (await fetch(`/api/supermesh/ticket/${paths.id}`, {
+	const response = await fetch(`/api/supermesh/ticket/${paths.id}`, {
 		headers: { "Content-Type": "application/json" },
 		method: "PATCH",
 		body: JSON.stringify(body),
 		...config
-	})).json();
+	});
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method post */
 async function postApiSupermeshAskIdAnswer(paths, body, config) {
-	return (await fetch(`/api/supermesh/ask/${paths.id}/answer`, {
+	const response = await fetch(`/api/supermesh/ask/${paths.id}/answer`, {
 		headers: { "Content-Type": "application/json" },
 		method: "POST",
 		body: JSON.stringify(body),
 		...config
-	})).json();
+	});
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshNode(config) {
-	return (await fetch("/api/supermesh/node", { ...config })).json();
+	const response = await fetch("/api/supermesh/node", { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshEdge(config) {
-	return (await fetch("/api/supermesh/edge", { ...config })).json();
+	const response = await fetch("/api/supermesh/edge", { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshGroup(config) {
-	return (await fetch("/api/supermesh/group", { ...config })).json();
+	const response = await fetch("/api/supermesh/group", { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshStatus(config) {
-	return (await fetch("/api/supermesh/status", { ...config })).json();
+	const response = await fetch("/api/supermesh/status", { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshPending(config) {
-	return (await fetch("/api/supermesh/pending", { ...config })).json();
+	const response = await fetch("/api/supermesh/pending", { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshDelivery(config) {
-	return (await fetch("/api/supermesh/delivery", { ...config })).json();
+	const response = await fetch("/api/supermesh/delivery", { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshThread(config) {
-	return (await fetch("/api/supermesh/thread", { ...config })).json();
+	const response = await fetch("/api/supermesh/thread", { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshTrigger(config) {
-	return (await fetch("/api/supermesh/trigger", { ...config })).json();
+	const response = await fetch("/api/supermesh/trigger", { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshTopic(query, config) {
 	const querystr = new URLSearchParams(Object.entries(query || {}));
-	return (await fetch(`/api/supermesh/topic?${querystr}`, { ...config })).json();
+	const response = await fetch(`/api/supermesh/topic?${querystr}`, { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshTopicCount(query, config) {
 	const querystr = new URLSearchParams(Object.entries(query || {}));
-	return (await fetch(`/api/supermesh/topic/count?${querystr}`, { ...config })).json();
+	const response = await fetch(`/api/supermesh/topic/count?${querystr}`, { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshSubscription(config) {
-	return (await fetch("/api/supermesh/subscription", { ...config })).json();
+	const response = await fetch("/api/supermesh/subscription", { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshChannel(config) {
-	return (await fetch("/api/supermesh/channel", { ...config })).json();
+	const response = await fetch("/api/supermesh/channel", { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method put */
 async function putApiSupermeshChannelIdConfiguration(paths, body, config) {
-	return (await fetch(`/api/supermesh/channel/${paths.id}/configuration`, {
+	const response = await fetch(`/api/supermesh/channel/${paths.id}/configuration`, {
 		headers: { "Content-Type": "application/json" },
 		method: "PUT",
 		body: JSON.stringify(body),
 		...config
-	})).json();
+	});
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method delete */
 async function deleteApiSupermeshChannelIdCredential(paths, config) {
-	return (await fetch(`/api/supermesh/channel/${paths.id}/credential`, {
+	const response = await fetch(`/api/supermesh/channel/${paths.id}/credential`, {
 		method: "DELETE",
 		...config
-	})).json();
+	});
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method post */
 async function postApiSupermeshChannelIdAuthentication(paths, body, config) {
-	return (await fetch(`/api/supermesh/channel/${paths.id}/authentication`, {
+	const response = await fetch(`/api/supermesh/channel/${paths.id}/authentication`, {
 		headers: { "Content-Type": "application/json" },
 		method: "POST",
 		body: JSON.stringify(body),
 		...config
-	})).json();
+	});
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshChannelIdAuthenticationAuthenticationId(paths, config) {
-	return (await fetch(`/api/supermesh/channel/${paths.id}/authentication/${paths.authenticationId}`, { ...config })).json();
+	const response = await fetch(`/api/supermesh/channel/${paths.id}/authentication/${paths.authenticationId}`, { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshSetting(config) {
-	return (await fetch("/api/supermesh/setting", { ...config })).json();
+	const response = await fetch("/api/supermesh/setting", { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method patch */
 async function patchApiSupermeshSetting(body, config) {
-	return (await fetch("/api/supermesh/setting", {
+	const response = await fetch("/api/supermesh/setting", {
 		headers: { "Content-Type": "application/json" },
 		method: "PATCH",
 		body: JSON.stringify(body),
 		...config
-	})).json();
+	});
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshAgentModel(config) {
-	return (await fetch("/api/supermesh/agent/model", { ...config })).json();
+	const response = await fetch("/api/supermesh/agent/model", { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method patch */
 async function patchApiSupermeshAgentModel(body, config) {
-	return (await fetch("/api/supermesh/agent/model", {
+	const response = await fetch("/api/supermesh/agent/model", {
 		headers: { "Content-Type": "application/json" },
 		method: "PATCH",
 		body: JSON.stringify(body),
 		...config
-	})).json();
+	});
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshAgentModelCatalog(config) {
-	return (await fetch("/api/supermesh/agent/model/catalog", { ...config })).json();
+	const response = await fetch("/api/supermesh/agent/model/catalog", { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method put */
 async function putApiSupermeshSessionMain(config) {
-	return (await fetch("/api/supermesh/session/main", {
+	const response = await fetch("/api/supermesh/session/main", {
 		method: "PUT",
 		...config
-	})).json();
+	});
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshSessionRole(config) {
-	return (await fetch("/api/supermesh/session/role", { ...config })).json();
+	const response = await fetch("/api/supermesh/session/role", { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 /** @method get */
 async function getApiSupermeshSessionIdMailbox(paths, config) {
-	return (await fetch(`/api/supermesh/session/${paths.id}/mailbox`, { ...config })).json();
+	const response = await fetch(`/api/supermesh/session/${paths.id}/mailbox`, { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
 }
 // src/client/client.ts
 const client = new QueryClient({ defaultOptions: { queries: {
@@ -6296,6 +6362,11 @@ const dicts = {
 		settingAdministrators: "管理员登录名",
 		settingAdministratorsHelp: "填写人类管理员的平台登录名，以逗号或空格分隔，最多 100 个。此白名单全渠道共用，只需配置一次；不要填写 bot 账号、显示名称或 URL，也不需要 Token。只有白名单中的人类可以通过新话题或 @bot 评论首次派工；留空阻止新派工，已有任务仍接收人类跟进。",
 		settingAdministratorsInvalid: "请填写有效的平台登录名，不要填写 @、显示名称或 URL；最多 100 个。",
+		settingInferred: "未 @ bot 的消息",
+		settingInferredHelp: "没 @ bot 的 issue 和评论只能是 inferred 候选。只记录：不进流程，只留在触发时间线；只分诊（默认）：进流程做分诊，但建票会被拒绝；允许建票：候选也能开票派工。要开工仍然以人明确 @ bot 最可靠。",
+		settingInferredOff: "只记录",
+		settingInferredObserve: "只分诊",
+		settingInferredAuto: "允许建票",
 		settingGeneralSaveFailed: "通用设置保存失败，请重试。",
 		settingSaveFailed: "设置保存失败，请重试。",
 		settingAddRepository: "新增仓库",
@@ -6321,6 +6392,21 @@ const dicts = {
 		settingOpenSession: "打开会话",
 		settingOpenRepository: "打开仓库",
 		settingEnabledCount: "已启用 {enabled} / {total}",
+		settingCollectionOk: "采集正常 · {time}",
+		settingCollectionFailed: "采集失败：{reasons} · {time}",
+		settingCollectionReasonRepositoryMismatch: "仓库归属校验失败",
+		settingCollectionReasonInvalidHost: "站点地址无效",
+		settingCollectionReasonNotLoggedIn: "Token 无效或未登录",
+		settingCollectionReasonForbidden: "权限不足",
+		settingCollectionReasonNotFound: "仓库不存在或不可见",
+		settingCollectionReasonRateLimited: "触发限流",
+		settingCollectionReasonChannelDisabled: "渠道已关闭",
+		settingCollectionReasonUnknownRepository: "远程仓库无法识别",
+		settingCollectionReasonAccountMismatch: "机器人账号不匹配",
+		settingCollectionReasonIdentityChanged: "环境身份已变化",
+		settingCollectionReasonInvalidResponse: "响应格式异常",
+		settingCollectionReasonRemoteRejected: "远端拒绝请求",
+		settingCollectionReasonTransport: "网络或传输失败",
 		settingRefresh: "刷新项目列表",
 		settingSearchProjects: "搜索名称或远程仓库",
 		settingLastSynced: "最近刷新",
@@ -6410,8 +6496,12 @@ const dicts = {
 		channelSite: "服务站点",
 		channelSiteDescription: "GitLab 官方站和自建站共用同一个渠道，不额外创建账号。",
 		channelHost: "GitLab 站点",
-		channelHostHelp: "默认使用 gitlab.com；自建实例请填写 HTTPS 站点根地址，不含项目路径。",
-		channelHostInvalid: "请输入有效的 HTTPS 站点地址，不要包含账号、密码、项目路径、查询参数或片段。",
+		channelHostHelp: "默认使用 gitlab.com；自建实例请填写站点根地址（https:// 或纯 http://），不含项目路径。",
+		channelHostInvalid: "请输入有效的站点地址（https:// 或 http://），不要包含账号、密码、项目路径、查询参数或片段。",
+		channelHostInsecure: "纯 HTTP 会以明文传输 Token 与仓库内容，仅建议在可信内网使用。",
+		channelAdministratorsMissing: "未配置管理员：@bot 和新建话题都不会进入流程。",
+		channelAdministratorsConfigure: "去设置管理员",
+		channelLastDropNotAdministrator: "最近丢弃：{actor} 不在管理员名单（{time}）。",
 		channelAccount: "渠道账号",
 		channelAccountDescription: "通过授权登录或 Token 验证账号，保存实际登录身份。",
 		channelCommitName: "Git 提交名称",
@@ -6515,7 +6605,7 @@ const dicts = {
 		overviewTaskApi: "校对 API 响应规范",
 		overviewStatusReview: "待审核",
 		overviewStatusRunning: "运行中",
-		overviewStatusWaiting: "等待触发",
+		ticketStatusIdle: "等待触发",
 		overviewStatusIntervention: "异常",
 		overviewSource: "触发来源",
 		overviewDuration: "耗时",
@@ -6689,7 +6779,18 @@ const dicts = {
 		triggerTextUnmentioned: "补充复现信息：连续运行登录用例时，大约每十次会出现一次 401。",
 		triggerTextIgnored: "收到，今天先按当前计划推进，其他细节下次讨论。",
 		triggerTextOpen: "@supermesh 已创建 PR #81，补充远端一键安装的重新安装入口。",
-		triggerErrorSession: "编排会话暂时不可用"
+		triggerErrorSession: "编排会话暂时不可用",
+		presetHint: "选择新任务使用的 Agent 预设",
+		presetNoDescription: "暂无描述。",
+		presetSwitchFailed: "切换 Agent 预设失败：{reason}",
+		presetStandardName: "标准模式",
+		presetStandardDescription: "处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。",
+		presetPtcName: "PTC 模式",
+		presetPtcDescription: "包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。",
+		presetMinimalName: "极简模式",
+		presetMinimalDescription: "Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。",
+		presetCordisName: "创造模式",
+		presetCordisDescription: "用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。"
 	},
 	en: {
 		panel: "Supermesh",
@@ -6716,6 +6817,11 @@ const dicts = {
 		settingAdministrators: "Administrator usernames",
 		settingAdministratorsHelp: "Enter human administrator platform usernames separated by commas or spaces, up to 100. Configure this shared allowlist once for all channels. Do not enter bot accounts, display names, or URLs; no token is required. Only listed humans can start tasks through new topics or @bot comments. An empty list blocks new tasks; existing tasks still receive human follow-ups.",
 		settingAdministratorsInvalid: "Enter valid platform usernames, not @mentions, display names, or URLs; up to 100.",
+		settingInferred: "Messages that do not mention the bot",
+		settingInferredHelp: "An issue or comment that does not mention the bot is only an inferred candidate. Record only: it never enters the flow and stays on the trigger timeline. Triage only (default): it enters for triage, but ticket creation is refused. Allow tickets: a candidate may start work. Mentioning the bot remains the reliable way to start work.",
+		settingInferredOff: "Record only",
+		settingInferredObserve: "Triage only",
+		settingInferredAuto: "Allow tickets",
 		settingGeneralSaveFailed: "Could not save general settings. Try again.",
 		settingSaveFailed: "Could not save settings. Try again.",
 		settingAddRepository: "Add repository",
@@ -6741,6 +6847,21 @@ const dicts = {
 		settingOpenSession: "Open session",
 		settingOpenRepository: "Open repository",
 		settingEnabledCount: "{enabled} / {total} enabled",
+		settingCollectionOk: "Collecting normally · {time}",
+		settingCollectionFailed: "Collection failed: {reasons} · {time}",
+		settingCollectionReasonRepositoryMismatch: "repository ownership check failed",
+		settingCollectionReasonInvalidHost: "invalid host URL",
+		settingCollectionReasonNotLoggedIn: "token invalid or not signed in",
+		settingCollectionReasonForbidden: "permission denied",
+		settingCollectionReasonNotFound: "repository missing or not visible",
+		settingCollectionReasonRateLimited: "rate limited",
+		settingCollectionReasonChannelDisabled: "channel disabled",
+		settingCollectionReasonUnknownRepository: "remote repository not recognised",
+		settingCollectionReasonAccountMismatch: "bot account mismatch",
+		settingCollectionReasonIdentityChanged: "environment identity changed",
+		settingCollectionReasonInvalidResponse: "unexpected response",
+		settingCollectionReasonRemoteRejected: "request rejected by the remote",
+		settingCollectionReasonTransport: "network or transport failure",
 		settingRefresh: "Refresh projects",
 		settingSearchProjects: "Search names or remote repositories",
 		settingLastSynced: "Last refreshed",
@@ -6830,8 +6951,12 @@ const dicts = {
 		channelSite: "Service host",
 		channelSiteDescription: "GitLab.com and self-managed instances use the same single channel and account.",
 		channelHost: "GitLab host",
-		channelHostHelp: "Use gitlab.com by default, or enter the HTTPS root URL of a self-managed host without a project path.",
-		channelHostInvalid: "Enter a valid HTTPS host URL without credentials, project paths, query parameters, or fragments.",
+		channelHostHelp: "Use gitlab.com by default, or enter the root URL of a self-managed host (https:// or plain http://) without a project path.",
+		channelHostInvalid: "Enter a valid host URL (https:// or http://) without credentials, project paths, query parameters, or fragments.",
+		channelHostInsecure: "Plain HTTP sends tokens and repository content unencrypted; use it only on a trusted internal network.",
+		channelAdministratorsMissing: "No administrators configured: @bot mentions and new topics never enter the flow.",
+		channelAdministratorsConfigure: "Configure administrators",
+		channelLastDropNotAdministrator: "Last dropped message: {actor} is not in the administrator list ({time}).",
 		channelAccount: "Channel account",
 		channelAccountDescription: "Specify the expected bot identity. The authenticated account must match.",
 		channelCommitName: "Git commit name",
@@ -6935,7 +7060,7 @@ const dicts = {
 		overviewTaskApi: "Review API response specification",
 		overviewStatusReview: "In review",
 		overviewStatusRunning: "Running",
-		overviewStatusWaiting: "Waiting for trigger",
+		ticketStatusIdle: "Waiting for a trigger",
 		overviewStatusIntervention: "Failed",
 		overviewSource: "Source",
 		overviewDuration: "Duration",
@@ -7109,7 +7234,18 @@ const dicts = {
 		triggerTextUnmentioned: "More reproduction details: running login tests repeatedly returns a 401 about once every ten runs.",
 		triggerTextIgnored: "Understood. Follow the current plan today and discuss other details next time.",
 		triggerTextOpen: "@supermesh PR #81 adds the reinstall entry for one-click remote installation.",
-		triggerErrorSession: "Orchestrator session is temporarily unavailable"
+		triggerErrorSession: "Orchestrator session is temporarily unavailable",
+		presetHint: "Choose the agent preset for your new task",
+		presetNoDescription: "No description.",
+		presetSwitchFailed: "Could not switch the agent preset: {reason}",
+		presetStandardName: "Standard mode",
+		presetStandardDescription: "Work with code, files, and information. Suitable for most tasks, with search, editing, terminal commands, and other tools available as needed.",
+		presetPtcName: "PTC mode",
+		presetPtcDescription: "Includes all Standard mode capabilities. Better suited to tasks that call tools in batches and then filter, organize, deduplicate, count, or summarize the results.",
+		presetMinimalName: "Minimal mode",
+		presetMinimalDescription: "The agent uses a terminal and image reading, with context compaction. Useful for testing and comparing its basic performance.",
+		presetCordisName: "Creator mode",
+		presetCordisDescription: "Customize DSH through conversation. Let the agent write plugins that add features or UI, or combine tools and prompts to create your own mode."
 	}
 };
 // node_modules/.pnpm/react-if-lite@0.1.0_react@18.3.1/node_modules/react-if-lite/dist/index.mjs
@@ -7259,7 +7395,7 @@ function FeishuDetail() {
 	if ($[0] === Symbol.for("react.memo_cache_sentinel")) {
 		t0 = {
 			queryKey: keys.channel,
-			queryFn: _temp$28,
+			queryFn: _temp$29,
 			staleTime: 0,
 			gcTime: 0,
 			refetchOnMount: "always"
@@ -7343,8 +7479,77 @@ function FeishuDetail() {
 function _temp2$18(channel) {
 	return channel.id === "feishu";
 }
-function _temp$28() {
+function _temp$29() {
 	return getApiSupermeshChannel();
+}
+// src/client/pages/channel/detail/components/admission.tsx
+function AdmissionNotice(t0) {
+	const $ = (0, import_dist.c)(12);
+	const { channel } = t0;
+	const { t } = useTranslation();
+	const { go, setSettingSection } = useActions();
+	let t1;
+	if ($[0] === Symbol.for("react.memo_cache_sentinel")) {
+		t1 = {
+			queryKey: keys.setting,
+			queryFn: _temp$28
+		};
+		$[0] = t1;
+	} else t1 = $[0];
+	const setting = useQuery(t1);
+	const empty = setting.data !== void 0 && setting.data.administrators.length === 0;
+	const drop = channel?.lastDrop?.reason === "not_administrator" ? channel.lastDrop : null;
+	if (!empty && !drop) return null;
+	let t2;
+	if ($[1] !== empty || $[2] !== go || $[3] !== setSettingSection || $[4] !== t) {
+		t2 = empty && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			className: "flex flex-wrap items-center justify-between gap-2",
+			children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+				role: "status",
+				children: t("channelAdministratorsMissing")
+			}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+				size: "sm",
+				variant: "outline",
+				onClick: () => {
+					setSettingSection("general");
+					go("setting");
+				},
+				children: t("channelAdministratorsConfigure")
+			})]
+		});
+		$[1] = empty;
+		$[2] = go;
+		$[3] = setSettingSection;
+		$[4] = t;
+		$[5] = t2;
+	} else t2 = $[5];
+	let t3;
+	if ($[6] !== drop || $[7] !== t) {
+		t3 = drop && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+			role: "status",
+			children: t("channelLastDropNotAdministrator", {
+				actor: drop.actor,
+				time: new Date(drop.at).toLocaleString()
+			})
+		});
+		$[6] = drop;
+		$[7] = t;
+		$[8] = t3;
+	} else t3 = $[8];
+	let t4;
+	if ($[9] !== t2 || $[10] !== t3) {
+		t4 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			className: "m-0 flex flex-col gap-2 rounded-xl border border-(--dsw-alias-state-error-primary) px-4 py-3 text-xs leading-5 text-(--dsw-alias-state-error-primary)",
+			children: [t2, t3]
+		});
+		$[9] = t2;
+		$[10] = t3;
+		$[11] = t4;
+	} else t4 = $[11];
+	return t4;
+}
+function _temp$28() {
+	return getApiSupermeshSetting();
 }
 // src/client/pages/channel/detail/components/section.tsx
 function Section$1(t0) {
@@ -7745,6 +7950,7 @@ function GithubDetail() {
 			className: "m-0 rounded-xl border border-(--dsw-alias-border-l3) bg-(--dsw-alias-card-fill) px-4 py-3 text-xs leading-5 text-(--dsw-alias-label-secondary)",
 			children: t("channelGithubAvailability")
 		}),
+		/* @__PURE__ */ (0, react_jsx_runtime.jsx)(AdmissionNotice, { channel: channel_0 }),
 		/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 			className: "m-0 text-xs text-(--dsw-alias-label-secondary)",
 			children: t("channelSingleAccount")
@@ -8119,10 +8325,11 @@ function GitlabDetail() {
 	const dirty = normalizeHost(host) !== normalizeHost(channel_0?.host ?? "https://gitlab.com") || commitName.trim() !== (channel_0?.commitName ?? "").trim() || commitEmail.trim() !== (channel_0?.commitEmail ?? "").trim() || Boolean(token.trim());
 	function validateHost() {
 		const url = URL.canParse(host.trim()) ? new URL(host.trim()) : null;
-		const valid = Boolean(url && url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash && url.pathname === "/");
+		const valid = Boolean(url && (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password && !url.search && !url.hash && url.pathname === "/");
 		setHostInvalid(!valid);
 		return valid;
 	}
+	const hostInsecure = URL.canParse(host.trim()) && new URL(host.trim()).protocol === "http:";
 	const busy = saving || deleteConfirming;
 	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
 		/* @__PURE__ */ (0, react_jsx_runtime.jsx)(DetailHeader, {
@@ -8198,6 +8405,7 @@ function GitlabDetail() {
 			className: "m-0 rounded-xl border border-(--dsw-alias-border-l3) bg-(--dsw-alias-card-fill) px-4 py-3 text-xs leading-5 text-(--dsw-alias-label-secondary)",
 			children: t("channelGitlabAvailability")
 		}),
+		/* @__PURE__ */ (0, react_jsx_runtime.jsx)(AdmissionNotice, { channel: channel_0 }),
 		/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 			className: "m-0 text-xs text-(--dsw-alias-label-secondary)",
 			children: t("channelSingleAccount")
@@ -8230,12 +8438,18 @@ function GitlabDetail() {
 								spellCheck: false,
 								autoComplete: "url",
 								"aria-invalid": hostInvalid,
-								"aria-describedby": `${id}-host-help${hostInvalid ? ` ${id}-host-error` : ""}`
+								"aria-describedby": `${id}-host-help${hostInsecure ? ` ${id}-host-warning` : ""}${hostInvalid ? ` ${id}-host-error` : ""}`
 							}),
 							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 								id: `${id}-host-help`,
 								className: "m-0 text-xs leading-5 text-(--dsw-alias-label-secondary)",
 								children: t("channelHostHelp")
+							}),
+							hostInsecure && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+								id: `${id}-host-warning`,
+								role: "status",
+								className: "m-0 rounded-lg border border-(--dsw-alias-state-error-primary) px-3 py-2 text-xs leading-5 text-(--dsw-alias-state-error-primary)",
+								children: t("channelHostInsecure")
 							}),
 							hostInvalid && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 								id: `${id}-host-error`,
@@ -60253,8 +60467,8 @@ function GraphNodeCard(t0) {
 				label: "overviewStatusRunning",
 				tone: "info"
 			},
-			waiting: {
-				label: "overviewStatusWaiting",
+			idle: {
+				label: "ticketStatusIdle",
 				tone: "quiet"
 			},
 			queued: {
@@ -60270,6 +60484,10 @@ function GraphNodeCard(t0) {
 				tone: "danger"
 			},
 			done: {
+				label: "graphDone",
+				tone: "success"
+			},
+			completed: {
 				label: "graphDone",
 				tone: "success"
 			},
@@ -60933,7 +61151,7 @@ function GraphCanvas(t0) {
 					/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", { children: [t(selected.label), selected.subtitle ? ` · ${selected.subtitle}` : ""] }),
 					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 						className: "text-(--dsw-alias-label-tertiary)",
-						children: t(selected.status === "not_created" ? "graphNotCreated" : selected.status === "queued" ? "graphQueued" : selected.status === "running" ? "graphRunning" : selected.status === "background" ? "graphBackground" : selected.status === "done" ? "graphDone" : selected.status === "cancelled" ? "graphCancelled" : selected.status === "waiting" ? "overviewStatusWaiting" : selected.status === "review" ? "overviewStatusReview" : selected.status === "paused" ? "ticketStatusPaused" : selected.status === "error" ? "overviewStatusIntervention" : "graphIdle")
+						children: t(selected.status === "not_created" ? "graphNotCreated" : selected.status === "queued" ? "graphQueued" : selected.status === "running" ? "graphRunning" : selected.status === "background" ? "graphBackground" : selected.status === "done" ? "graphDone" : selected.status === "cancelled" ? "graphCancelled" : selected.status === "idle" ? "ticketStatusIdle" : selected.status === "review" ? "overviewStatusReview" : selected.status === "completed" ? "graphDone" : selected.status === "paused" ? "ticketStatusPaused" : selected.status === "error" ? "overviewStatusIntervention" : "graphIdle")
 					}),
 					selected.sessionId && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
 						size: "sm",
@@ -61227,7 +61445,7 @@ function _temp$19() {
 }
 // src/client/pages/ticket/components/row.tsx
 function Row$1(t0) {
-	const $ = (0, import_dist.c)(108);
+	const $ = (0, import_dist.c)(112);
 	const { task, nodes, channels, triggers, subscriptions, refreshedAt } = t0;
 	const { t } = useTranslation();
 	const { openTicket } = useActions();
@@ -61276,10 +61494,6 @@ function Row$1(t0) {
 	let t9;
 	if ($[10] !== refreshedAt || $[11] !== subscriptions || $[12] !== t || $[13] !== task.endedAt || $[14] !== task.id || $[15] !== task.paused || $[16] !== task.prState || $[17] !== task.prUrl || $[18] !== task.prepareError || $[19] !== task.startedAt || $[20] !== task.status || $[21] !== task.title || $[22] !== triggers) {
 		const status = {
-			waiting: {
-				label: "overviewStatusWaiting",
-				tone: "quiet"
-			},
 			queued: {
 				label: "ticketStatusQueued",
 				tone: "quiet"
@@ -61287,6 +61501,10 @@ function Row$1(t0) {
 			running: {
 				label: "overviewStatusRunning",
 				tone: "info"
+			},
+			idle: {
+				label: "ticketStatusIdle",
+				tone: "quiet"
 			},
 			review: {
 				label: "overviewStatusReview",
@@ -61296,58 +61514,74 @@ function Row$1(t0) {
 				label: "overviewCompleted",
 				tone: "success"
 			},
+			completed: {
+				label: "overviewCompleted",
+				tone: "success"
+			},
 			cancelled: {
 				label: "ticketStatusCancelled",
 				tone: "quiet"
 			}
 		};
-		intervention = Boolean(task.prepareError || task.paused) && task.status !== "done" && task.status !== "cancelled";
 		let t11;
-		if ($[36] !== subscriptions || $[37] !== task.id || $[38] !== triggers) {
-			let t12;
-			if ($[40] !== task.id) {
-				t12 = (subscription) => subscription.ticketId === task.id;
-				$[40] = task.id;
-				$[41] = t12;
-			} else t12 = $[41];
-			const ticketSubscriptions = subscriptions.filter(t12);
-			t11 = triggers.filter((trigger) => ticketSubscriptions.some((subscription_0) => subscription_0.threadId === trigger.threadId)).toSorted(_temp2$11);
-			$[36] = subscriptions;
-			$[37] = task.id;
-			$[38] = triggers;
+		if ($[36] !== task.paused || $[37] !== task.prepareError || $[38] !== task.status) {
+			t11 = Boolean(task.prepareError || task.paused) && ![
+				"done",
+				"completed",
+				"cancelled"
+			].includes(task.status);
+			$[36] = task.paused;
+			$[37] = task.prepareError;
+			$[38] = task.status;
 			$[39] = t11;
 		} else t11 = $[39];
-		const trigger_0 = t11[0];
-		prUrl = task.prUrl && /^https?:\/\//i.test(task.prUrl) ? task.prUrl : null;
+		intervention = t11;
 		let t12;
-		if ($[42] !== prUrl) {
-			t12 = prUrl?.match(/\/(?:pull|merge_requests)\/(\d+)(?:[/?#]|$)/)?.[1];
-			$[42] = prUrl;
+		if ($[40] !== subscriptions || $[41] !== task.id || $[42] !== triggers) {
+			let t13;
+			if ($[44] !== task.id) {
+				t13 = (subscription) => subscription.ticketId === task.id;
+				$[44] = task.id;
+				$[45] = t13;
+			} else t13 = $[45];
+			const ticketSubscriptions = subscriptions.filter(t13);
+			t12 = triggers.filter((trigger) => ticketSubscriptions.some((subscription_0) => subscription_0.threadId === trigger.threadId)).toSorted(_temp2$11);
+			$[40] = subscriptions;
+			$[41] = task.id;
+			$[42] = triggers;
 			$[43] = t12;
 		} else t12 = $[43];
-		const prNumber = t12;
+		const trigger_0 = t12[0];
+		prUrl = task.prUrl && /^https?:\/\//i.test(task.prUrl) ? task.prUrl : null;
 		let t13;
-		if ($[44] !== prNumber || $[45] !== task.prState || $[46] !== trigger_0) {
-			t13 = prNumber ? `PR #${prNumber}${task.prState ? ` ${task.prState}` : ""}` : trigger_0 ? `${trigger_0.ref ?? ""} ${trigger_0.kind}`.trim() : null;
-			$[44] = prNumber;
-			$[45] = task.prState;
-			$[46] = trigger_0;
+		if ($[46] !== prUrl) {
+			t13 = prUrl?.match(/\/(?:pull|merge_requests)\/(\d+)(?:[/?#]|$)/)?.[1];
+			$[46] = prUrl;
 			$[47] = t13;
 		} else t13 = $[47];
-		event = t13;
-		const start = task.status === "waiting" ? null : task.startedAt;
+		const prNumber = t13;
+		let t14;
+		if ($[48] !== prNumber || $[49] !== task.prState || $[50] !== trigger_0) {
+			t14 = prNumber ? `PR #${prNumber}${task.prState ? ` ${task.prState}` : ""}` : trigger_0 ? `${trigger_0.ref ?? ""} ${trigger_0.kind}`.trim() : null;
+			$[48] = prNumber;
+			$[49] = task.prState;
+			$[50] = trigger_0;
+			$[51] = t14;
+		} else t14 = $[51];
+		event = t14;
+		const start = task.status === "queued" ? null : task.startedAt;
 		const end = task.endedAt ?? (start ? refreshedAt : null);
 		const seconds = start && end ? Math.max(0, Math.floor((Date.parse(end) - Date.parse(start)) / 1e3)) : NaN;
-		let t14;
-		if ($[48] !== seconds) {
-			t14 = Number.isFinite(seconds) ? `${seconds >= 3600 ? `${Math.floor(seconds / 3600)}h ` : ""}${seconds >= 60 ? `${Math.floor(seconds / 60) % 60}m ` : ""}${seconds % 60}s` : null;
-			$[48] = seconds;
-			$[49] = t14;
-		} else t14 = $[49];
-		duration = t14;
+		let t15;
+		if ($[52] !== seconds) {
+			t15 = Number.isFinite(seconds) ? `${seconds >= 3600 ? `${Math.floor(seconds / 3600)}h ` : ""}${seconds >= 60 ? `${Math.floor(seconds / 60) % 60}m ` : ""}${seconds % 60}s` : null;
+			$[52] = seconds;
+			$[53] = t15;
+		} else t15 = $[53];
+		duration = t15;
 		t10 = "flex flex-col gap-3 border-b border-(--dsw-alias-border-l3) py-5 last:border-b-0 @min-[640px]:flex-row @min-[640px]:items-center @min-[640px]:justify-between @min-[640px]:gap-5";
 		t8 = "flex min-w-0 items-start gap-3";
-		if ($[50] === Symbol.for("react.memo_cache_sentinel")) {
+		if ($[54] === Symbol.for("react.memo_cache_sentinel")) {
 			t9 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 				className: "mt-0.5 text-(--dsw-alias-label-tertiary)",
 				children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(TasksIcon, {
@@ -61355,27 +61589,27 @@ function Row$1(t0) {
 					height: 17
 				})
 			});
-			$[50] = t9;
-		} else t9 = $[50];
+			$[54] = t9;
+		} else t9 = $[54];
 		t6 = "min-w-0";
-		let t15;
-		if ($[51] !== task.id) {
-			t15 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+		let t16;
+		if ($[55] !== task.id) {
+			t16 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 				className: "mr-2 text-xs font-normal text-(--dsw-alias-label-tertiary)",
 				children: task.id
 			});
-			$[51] = task.id;
-			$[52] = t15;
-		} else t15 = $[52];
-		if ($[53] !== t15 || $[54] !== task.title) {
+			$[55] = task.id;
+			$[56] = t16;
+		} else t16 = $[56];
+		if ($[57] !== t16 || $[58] !== task.title) {
 			t7 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("h3", {
 				className: "text-[13px] leading-5 font-medium [overflow-wrap:anywhere] m-0",
-				children: [t15, task.title]
+				children: [t16, task.title]
 			});
-			$[53] = t15;
-			$[54] = task.title;
-			$[55] = t7;
-		} else t7 = $[55];
+			$[57] = t16;
+			$[58] = task.title;
+			$[59] = t7;
+		} else t7 = $[59];
 		t5 = "mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs leading-5 text-(--dsw-alias-label-secondary)";
 		T0 = _deepseek_ai_dsh_client_ui_primitives.Tag;
 		t3 = intervention ? "danger" : status[task.status].tone;
@@ -61422,124 +61656,124 @@ function Row$1(t0) {
 		t9 = $[35];
 	}
 	let t11;
-	if ($[56] !== T0 || $[57] !== t3 || $[58] !== t4) {
+	if ($[60] !== T0 || $[61] !== t3 || $[62] !== t4) {
 		t11 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(T0, {
 			tone: t3,
 			children: t4
 		});
-		$[56] = T0;
-		$[57] = t3;
-		$[58] = t4;
-		$[59] = t11;
-	} else t11 = $[59];
+		$[60] = T0;
+		$[61] = t3;
+		$[62] = t4;
+		$[63] = t11;
+	} else t11 = $[63];
 	let t12;
-	if ($[60] !== channel_0?.name || $[61] !== duration || $[62] !== event || $[63] !== intervention || $[64] !== session?.status || $[65] !== t || $[66] !== task.channelId || $[67] !== task.prepareError || $[68] !== task.status) {
+	if ($[64] !== channel_0?.name || $[65] !== duration || $[66] !== event || $[67] !== intervention || $[68] !== session?.status || $[69] !== t || $[70] !== task.channelId || $[71] !== task.prepareError || $[72] !== task.status) {
 		t12 = intervention ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: task.prepareError ?? t("ticketStatusPaused") }) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
 			/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: `${t("overviewSource")}: ${channel_0?.name ?? task.channelId}` }),
 			event && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 				"aria-hidden": "true",
 				children: "·"
 			}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: event })] }),
-			task.status === "waiting" && session?.status === "running" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+			task.status === "idle" && session?.status === "running" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 				"aria-hidden": "true",
 				children: "·"
 			}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: t("overviewTriggerRunning") })] }),
-			(duration || task.status === "waiting") && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+			(duration || task.status === "queued") && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 				"aria-hidden": "true",
 				children: "·"
-			}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: `${t(task.status === "waiting" ? "ticketWaitDuration" : "ticketExecutionDuration")}: ${duration ?? t("ticketDurationUnknown")}` })] })
+			}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: `${t(task.status === "queued" ? "ticketWaitDuration" : "ticketExecutionDuration")}: ${duration ?? t("ticketDurationUnknown")}` })] })
 		] });
-		$[60] = channel_0?.name;
-		$[61] = duration;
-		$[62] = event;
-		$[63] = intervention;
-		$[64] = session?.status;
-		$[65] = t;
-		$[66] = task.channelId;
-		$[67] = task.prepareError;
-		$[68] = task.status;
-		$[69] = t12;
-	} else t12 = $[69];
+		$[64] = channel_0?.name;
+		$[65] = duration;
+		$[66] = event;
+		$[67] = intervention;
+		$[68] = session?.status;
+		$[69] = t;
+		$[70] = task.channelId;
+		$[71] = task.prepareError;
+		$[72] = task.status;
+		$[73] = t12;
+	} else t12 = $[73];
 	let t13;
-	if ($[70] !== t11 || $[71] !== t12 || $[72] !== t5) {
+	if ($[74] !== t11 || $[75] !== t12 || $[76] !== t5) {
 		t13 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 			className: t5,
 			children: [t11, t12]
 		});
-		$[70] = t11;
-		$[71] = t12;
-		$[72] = t5;
-		$[73] = t13;
-	} else t13 = $[73];
+		$[74] = t11;
+		$[75] = t12;
+		$[76] = t5;
+		$[77] = t13;
+	} else t13 = $[77];
 	let t14;
-	if ($[74] !== t13 || $[75] !== t6 || $[76] !== t7) {
+	if ($[78] !== t13 || $[79] !== t6 || $[80] !== t7) {
 		t14 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 			className: t6,
 			children: [t7, t13]
 		});
-		$[74] = t13;
-		$[75] = t6;
-		$[76] = t7;
-		$[77] = t14;
-	} else t14 = $[77];
+		$[78] = t13;
+		$[79] = t6;
+		$[80] = t7;
+		$[81] = t14;
+	} else t14 = $[81];
 	let t15;
-	if ($[78] !== t14 || $[79] !== t8 || $[80] !== t9) {
+	if ($[82] !== t14 || $[83] !== t8 || $[84] !== t9) {
 		t15 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 			className: t8,
 			children: [t9, t14]
 		});
-		$[78] = t14;
-		$[79] = t8;
-		$[80] = t9;
-		$[81] = t15;
-	} else t15 = $[81];
+		$[82] = t14;
+		$[83] = t8;
+		$[84] = t9;
+		$[85] = t15;
+	} else t15 = $[85];
 	let t16;
-	if ($[82] !== prUrl || $[83] !== t) {
+	if ($[86] !== prUrl || $[87] !== t) {
 		t16 = prUrl && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
 			size: "sm",
 			variant: "outline",
 			onClick: () => window.open(prUrl, "_blank", "noopener,noreferrer"),
 			children: t("overviewOpenPr")
 		});
-		$[82] = prUrl;
-		$[83] = t;
-		$[84] = t16;
-	} else t16 = $[84];
+		$[86] = prUrl;
+		$[87] = t;
+		$[88] = t16;
+	} else t16 = $[88];
 	let t17;
-	if ($[85] !== ctx || $[86] !== session || $[87] !== t) {
+	if ($[89] !== ctx || $[90] !== session || $[91] !== t) {
 		t17 = session?.sessionId && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
 			size: "sm",
 			variant: "outline",
 			onClick: () => ctx.uiWorkspace.openSession(session.sessionId),
 			children: t("overviewOpenSession")
 		});
-		$[85] = ctx;
-		$[86] = session;
-		$[87] = t;
-		$[88] = t17;
-	} else t17 = $[88];
+		$[89] = ctx;
+		$[90] = session;
+		$[91] = t;
+		$[92] = t17;
+	} else t17 = $[92];
 	let t18;
-	if ($[89] !== t) {
+	if ($[93] !== t) {
 		t18 = t("overviewOpenDetails");
-		$[89] = t;
-		$[90] = t18;
-	} else t18 = $[90];
+		$[93] = t;
+		$[94] = t18;
+	} else t18 = $[94];
 	const t19 = `${t18} ${task.id}`;
 	let t20;
-	if ($[91] !== openTicket || $[92] !== task.id) {
+	if ($[95] !== openTicket || $[96] !== task.id) {
 		t20 = () => openTicket(task.id);
-		$[91] = openTicket;
-		$[92] = task.id;
-		$[93] = t20;
-	} else t20 = $[93];
+		$[95] = openTicket;
+		$[96] = task.id;
+		$[97] = t20;
+	} else t20 = $[97];
 	let t21;
-	if ($[94] !== t) {
+	if ($[98] !== t) {
 		t21 = t("overviewOpenDetails");
-		$[94] = t;
-		$[95] = t21;
-	} else t21 = $[95];
+		$[98] = t;
+		$[99] = t21;
+	} else t21 = $[99];
 	let t22;
-	if ($[96] !== t19 || $[97] !== t20 || $[98] !== t21) {
+	if ($[100] !== t19 || $[101] !== t20 || $[102] !== t21) {
 		t22 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
 			size: "sm",
 			variant: "primary",
@@ -61547,13 +61781,13 @@ function Row$1(t0) {
 			onClick: t20,
 			children: t21
 		});
-		$[96] = t19;
-		$[97] = t20;
-		$[98] = t21;
-		$[99] = t22;
-	} else t22 = $[99];
+		$[100] = t19;
+		$[101] = t20;
+		$[102] = t21;
+		$[103] = t22;
+	} else t22 = $[103];
 	let t23;
-	if ($[100] !== t16 || $[101] !== t17 || $[102] !== t22) {
+	if ($[104] !== t16 || $[105] !== t17 || $[106] !== t22) {
 		t23 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 			className: "flex shrink-0 flex-wrap items-center gap-2 pl-[29px] @min-[640px]:pl-0",
 			children: [
@@ -61562,22 +61796,22 @@ function Row$1(t0) {
 				t22
 			]
 		});
-		$[100] = t16;
-		$[101] = t17;
-		$[102] = t22;
-		$[103] = t23;
-	} else t23 = $[103];
+		$[104] = t16;
+		$[105] = t17;
+		$[106] = t22;
+		$[107] = t23;
+	} else t23 = $[107];
 	let t24;
-	if ($[104] !== t10 || $[105] !== t15 || $[106] !== t23) {
+	if ($[108] !== t10 || $[109] !== t15 || $[110] !== t23) {
 		t24 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
 			className: t10,
 			children: [t15, t23]
 		});
-		$[104] = t10;
-		$[105] = t15;
-		$[106] = t23;
-		$[107] = t24;
-	} else t24 = $[107];
+		$[108] = t10;
+		$[109] = t15;
+		$[110] = t23;
+		$[111] = t24;
+	} else t24 = $[111];
 	return t24;
 }
 function _temp2$11(a, b) {
@@ -62270,18 +62504,28 @@ const LIMITS = {
 		max: 3600
 	}
 };
+const INFERRED_MODES = [
+	"off",
+	"observe",
+	"auto"
+];
 function administratorSignature(administrators) {
 	return [...new Set(administrators.join(",").split(/[,\s]+/).filter(Boolean).map((name) => name.toLowerCase()))].sort().join(",");
 }
 function validSettings(settings) {
-	return Array.isArray(settings.administrators) && settings.administrators.length <= 100 && settings.administrators.every((name) => typeof name === "string" && /^[a-z0-9][\w.-]{0,254}$/i.test(name.trim())) && typeof settings.autoMerge === "boolean" && typeof settings.autoArchiveWorkers === "boolean" && Object.entries(LIMITS).every(([key, limits]) => {
+	return Array.isArray(settings.administrators) && settings.administrators.length <= 100 && settings.administrators.every((name) => typeof name === "string" && /^[a-z0-9][\w.-]{0,254}$/i.test(name.trim())) && INFERRED_MODES.includes(settings.inferred) && typeof settings.autoMerge === "boolean" && typeof settings.autoArchiveWorkers === "boolean" && Object.entries(LIMITS).every(([key, limits]) => {
 		const value = settings[key];
 		return Number.isInteger(value) && value >= limits.min && value <= limits.max;
 	});
 }
 // src/client/pages/setting/components/general.tsx
+const INFERRED_LABELS = {
+	off: "settingInferredOff",
+	observe: "settingInferredObserve",
+	auto: "settingInferredAuto"
+};
 function General(t0) {
-	const $ = (0, import_dist.c)(104);
+	const $ = (0, import_dist.c)(132);
 	const { value, baseline, pending, failed, onChange, onDiscard, onSave } = t0;
 	const { t } = useTranslation();
 	const id = (0, react.useId)();
@@ -62303,105 +62547,109 @@ function General(t0) {
 	}
 	const valid = t1;
 	let t2;
-	if ($[4] !== baseline.administrators || $[5] !== baseline.autoArchiveWorkers || $[6] !== value.administrators || $[7] !== value.autoArchiveWorkers) {
-		t2 = administratorSignature(value.administrators) !== administratorSignature(baseline.administrators) || value.autoArchiveWorkers !== baseline.autoArchiveWorkers;
+	if ($[4] !== baseline.administrators || $[5] !== baseline.autoArchiveWorkers || $[6] !== baseline.inferred || $[7] !== value.administrators || $[8] !== value.autoArchiveWorkers || $[9] !== value.inferred) {
+		t2 = administratorSignature(value.administrators) !== administratorSignature(baseline.administrators) || value.inferred !== baseline.inferred || value.autoArchiveWorkers !== baseline.autoArchiveWorkers;
 		$[4] = baseline.administrators;
 		$[5] = baseline.autoArchiveWorkers;
-		$[6] = value.administrators;
-		$[7] = value.autoArchiveWorkers;
-		$[8] = t2;
-	} else t2 = $[8];
+		$[6] = baseline.inferred;
+		$[7] = value.administrators;
+		$[8] = value.autoArchiveWorkers;
+		$[9] = value.inferred;
+		$[10] = t2;
+	} else t2 = $[10];
 	const dirty = t2;
 	const t3 = `${id}-title`;
 	let t4;
-	if ($[9] !== dirty || $[10] !== names || $[11] !== onSave || $[12] !== pending || $[13] !== valid || $[14] !== value.autoArchiveWorkers) {
+	if ($[11] !== dirty || $[12] !== names || $[13] !== onSave || $[14] !== pending || $[15] !== valid || $[16] !== value.autoArchiveWorkers || $[17] !== value.inferred) {
 		t4 = (event) => {
 			event.preventDefault();
 			if (dirty && valid && !pending) onSave({
 				administrators: names,
+				inferred: value.inferred,
 				autoArchiveWorkers: value.autoArchiveWorkers
 			});
 		};
-		$[9] = dirty;
-		$[10] = names;
-		$[11] = onSave;
-		$[12] = pending;
-		$[13] = valid;
-		$[14] = value.autoArchiveWorkers;
-		$[15] = t4;
-	} else t4 = $[15];
+		$[11] = dirty;
+		$[12] = names;
+		$[13] = onSave;
+		$[14] = pending;
+		$[15] = valid;
+		$[16] = value.autoArchiveWorkers;
+		$[17] = value.inferred;
+		$[18] = t4;
+	} else t4 = $[18];
 	const t5 = `${id}-title`;
 	let t6;
-	if ($[16] !== t) {
+	if ($[19] !== t) {
 		t6 = t("settingGeneral");
-		$[16] = t;
-		$[17] = t6;
-	} else t6 = $[17];
+		$[19] = t;
+		$[20] = t6;
+	} else t6 = $[20];
 	let t7;
-	if ($[18] !== t5 || $[19] !== t6) {
+	if ($[21] !== t5 || $[22] !== t6) {
 		t7 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("h3", {
 			id: t5,
 			className: "m-0 text-sm font-medium",
 			children: t6
 		});
-		$[18] = t5;
-		$[19] = t6;
-		$[20] = t7;
-	} else t7 = $[20];
+		$[21] = t5;
+		$[22] = t6;
+		$[23] = t7;
+	} else t7 = $[23];
 	let t8;
-	if ($[21] !== t) {
+	if ($[24] !== t) {
 		t8 = t("settingGeneralDescription");
-		$[21] = t;
-		$[22] = t8;
-	} else t8 = $[22];
+		$[24] = t;
+		$[25] = t8;
+	} else t8 = $[25];
 	let t9;
-	if ($[23] !== t8) {
+	if ($[26] !== t8) {
 		t9 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 			className: "m-0 mt-1.5 text-xs leading-5 text-(--dsw-alias-label-secondary)",
 			children: t8
 		});
-		$[23] = t8;
-		$[24] = t9;
-	} else t9 = $[24];
+		$[26] = t8;
+		$[27] = t9;
+	} else t9 = $[27];
 	let t10;
-	if ($[25] !== t7 || $[26] !== t9) {
+	if ($[28] !== t7 || $[29] !== t9) {
 		t10 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("header", {
 			className: "px-4 py-3",
 			children: [t7, t9]
 		});
-		$[25] = t7;
-		$[26] = t9;
-		$[27] = t10;
-	} else t10 = $[27];
+		$[28] = t7;
+		$[29] = t9;
+		$[30] = t10;
+	} else t10 = $[30];
 	const t11 = `${id}-administrators`;
 	let t12;
-	if ($[28] !== t) {
+	if ($[31] !== t) {
 		t12 = t("settingAdministrators");
-		$[28] = t;
-		$[29] = t12;
-	} else t12 = $[29];
+		$[31] = t;
+		$[32] = t12;
+	} else t12 = $[32];
 	let t13;
-	if ($[30] !== t11 || $[31] !== t12) {
+	if ($[33] !== t11 || $[34] !== t12) {
 		t13 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("label", {
 			htmlFor: t11,
 			className: "text-xs font-medium",
 			children: t12
 		});
-		$[30] = t11;
-		$[31] = t12;
-		$[32] = t13;
-	} else t13 = $[32];
+		$[33] = t11;
+		$[34] = t12;
+		$[35] = t13;
+	} else t13 = $[35];
 	const t14 = `${id}-administrators`;
 	let t15;
-	if ($[33] !== onChange) {
+	if ($[36] !== onChange) {
 		t15 = (event_0) => onChange({ administrators: event_0.target.value.split(",") });
-		$[33] = onChange;
-		$[34] = t15;
-	} else t15 = $[34];
+		$[36] = onChange;
+		$[37] = t15;
+	} else t15 = $[37];
 	const t16 = !valid;
 	const t17 = `${id}-help`;
 	let t18;
-	if ($[35] !== administrators || $[36] !== pending || $[37] !== t14 || $[38] !== t15 || $[39] !== t16 || $[40] !== t17) {
+	if ($[38] !== administrators || $[39] !== pending || $[40] !== t14 || $[41] !== t15 || $[42] !== t16 || $[43] !== t17) {
 		t18 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Input, {
 			id: t14,
 			value: administrators,
@@ -62412,56 +62660,56 @@ function General(t0) {
 			"aria-invalid": t16,
 			"aria-describedby": t17
 		});
-		$[35] = administrators;
-		$[36] = pending;
-		$[37] = t14;
-		$[38] = t15;
-		$[39] = t16;
-		$[40] = t17;
-		$[41] = t18;
-	} else t18 = $[41];
+		$[38] = administrators;
+		$[39] = pending;
+		$[40] = t14;
+		$[41] = t15;
+		$[42] = t16;
+		$[43] = t17;
+		$[44] = t18;
+	} else t18 = $[44];
 	const t19 = `${id}-help`;
 	let t20;
-	if ($[42] !== t) {
+	if ($[45] !== t) {
 		t20 = t("settingAdministratorsHelp");
-		$[42] = t;
-		$[43] = t20;
-	} else t20 = $[43];
+		$[45] = t;
+		$[46] = t20;
+	} else t20 = $[46];
 	let t21;
-	if ($[44] !== t19 || $[45] !== t20) {
+	if ($[47] !== t19 || $[48] !== t20) {
 		t21 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 			id: t19,
 			className: "m-0 text-xs leading-5 text-(--dsw-alias-label-secondary)",
 			children: t20
 		});
-		$[44] = t19;
-		$[45] = t20;
-		$[46] = t21;
-	} else t21 = $[46];
+		$[47] = t19;
+		$[48] = t20;
+		$[49] = t21;
+	} else t21 = $[49];
 	let t22;
-	if ($[47] !== t || $[48] !== valid) {
+	if ($[50] !== t || $[51] !== valid) {
 		t22 = !valid && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 			role: "alert",
 			className: "m-0 text-xs text-(--dsw-alias-state-error-primary)",
 			children: t("settingAdministratorsInvalid")
 		});
-		$[47] = t;
-		$[48] = valid;
-		$[49] = t22;
-	} else t22 = $[49];
+		$[50] = t;
+		$[51] = valid;
+		$[52] = t22;
+	} else t22 = $[52];
 	let t23;
-	if ($[50] !== failed || $[51] !== t) {
+	if ($[53] !== failed || $[54] !== t) {
 		t23 = failed && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 			role: "alert",
 			className: "m-0 text-xs text-(--dsw-alias-state-error-primary)",
 			children: t("settingGeneralSaveFailed")
 		});
-		$[50] = failed;
-		$[51] = t;
-		$[52] = t23;
-	} else t23 = $[52];
+		$[53] = failed;
+		$[54] = t;
+		$[55] = t23;
+	} else t23 = $[55];
 	let t24;
-	if ($[53] !== t13 || $[54] !== t18 || $[55] !== t21 || $[56] !== t22 || $[57] !== t23) {
+	if ($[56] !== t13 || $[57] !== t18 || $[58] !== t21 || $[59] !== t22 || $[60] !== t23) {
 		t24 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 			className: "flex flex-col gap-2 border-t border-(--dsw-alias-border-l3) px-4 py-3",
 			children: [
@@ -62472,172 +62720,258 @@ function General(t0) {
 				t23
 			]
 		});
-		$[53] = t13;
-		$[54] = t18;
-		$[55] = t21;
-		$[56] = t22;
-		$[57] = t23;
-		$[58] = t24;
-	} else t24 = $[58];
+		$[56] = t13;
+		$[57] = t18;
+		$[58] = t21;
+		$[59] = t22;
+		$[60] = t23;
+		$[61] = t24;
+	} else t24 = $[61];
 	let t25;
-	if ($[59] !== t) {
-		t25 = t("settingAutoArchiveWorkers");
-		$[59] = t;
-		$[60] = t25;
-	} else t25 = $[60];
+	if ($[62] !== t) {
+		t25 = t("settingInferred");
+		$[62] = t;
+		$[63] = t25;
+	} else t25 = $[63];
 	let t26;
-	if ($[61] !== t25) {
+	if ($[64] !== t25) {
 		t26 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("h4", {
 			className: "m-0 text-xs font-medium",
 			children: t25
 		});
-		$[61] = t25;
-		$[62] = t26;
-	} else t26 = $[62];
+		$[64] = t25;
+		$[65] = t26;
+	} else t26 = $[65];
 	let t27;
-	if ($[63] !== t) {
-		t27 = t("settingAutoArchiveWorkersHelp");
-		$[63] = t;
-		$[64] = t27;
-	} else t27 = $[64];
+	if ($[66] !== t) {
+		t27 = t("settingInferredHelp");
+		$[66] = t;
+		$[67] = t27;
+	} else t27 = $[67];
 	let t28;
-	if ($[65] !== t27) {
+	if ($[68] !== t27) {
 		t28 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 			className: "m-0 mt-1.5 max-w-lg text-xs leading-5 text-(--dsw-alias-label-secondary)",
 			children: t27
 		});
-		$[65] = t27;
-		$[66] = t28;
-	} else t28 = $[66];
+		$[68] = t27;
+		$[69] = t28;
+	} else t28 = $[69];
 	let t29;
-	if ($[67] !== t26 || $[68] !== t28) {
+	if ($[70] !== t26 || $[71] !== t28) {
 		t29 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 			className: "min-w-0",
 			children: [t26, t28]
 		});
-		$[67] = t26;
-		$[68] = t28;
-		$[69] = t29;
-	} else t29 = $[69];
-	const t30 = value.autoArchiveWorkers;
+		$[70] = t26;
+		$[71] = t28;
+		$[72] = t29;
+	} else t29 = $[72];
+	let t30;
+	if ($[73] !== t) {
+		t30 = t("settingInferred");
+		$[73] = t;
+		$[74] = t30;
+	} else t30 = $[74];
 	let t31;
-	if ($[70] !== t) {
-		t31 = t("settingAutoArchiveWorkers");
-		$[70] = t;
-		$[71] = t31;
-	} else t31 = $[71];
-	let t32;
-	if ($[72] !== onChange) {
-		t32 = (autoArchiveWorkers) => onChange({ autoArchiveWorkers });
-		$[72] = onChange;
-		$[73] = t32;
-	} else t32 = $[73];
-	let t33;
-	if ($[74] !== pending || $[75] !== t31 || $[76] !== t32 || $[77] !== value.autoArchiveWorkers) {
-		t33 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Switch, {
+	if ($[75] !== onChange || $[76] !== pending || $[77] !== t || $[78] !== value.inferred) {
+		t31 = INFERRED_MODES.map((mode) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+			type: "button",
+			"aria-pressed": value.inferred === mode,
 			disabled: pending,
-			checked: t30,
-			label: t31,
-			onChange: t32
+			onClick: () => onChange({ inferred: mode }),
+			className: `cursor-pointer rounded-md border-0 px-2.5 py-1.5 font-[inherit] text-xs outline-none transition-colors focus-visible:outline-2 focus-visible:outline-(--dsw-alias-state-business-primary) ${value.inferred === mode ? "bg-(--dsw-alias-bg-layer-1) font-medium text-(--dsw-alias-label-primary)" : "bg-transparent text-(--dsw-alias-label-secondary) hover:bg-(--dsw-alias-bg-layer-1)"}`,
+			children: t(INFERRED_LABELS[mode])
+		}, mode));
+		$[75] = onChange;
+		$[76] = pending;
+		$[77] = t;
+		$[78] = value.inferred;
+		$[79] = t31;
+	} else t31 = $[79];
+	let t32;
+	if ($[80] !== t30 || $[81] !== t31) {
+		t32 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+			role: "group",
+			"aria-label": t30,
+			className: "flex shrink-0 gap-1 rounded-lg bg-(--dsw-alias-card-fill) p-1",
+			children: t31
 		});
-		$[74] = pending;
-		$[75] = t31;
-		$[76] = t32;
-		$[77] = value.autoArchiveWorkers;
-		$[78] = t33;
-	} else t33 = $[78];
-	let t34;
-	if ($[79] !== t29 || $[80] !== t33) {
-		t34 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+		$[80] = t30;
+		$[81] = t31;
+		$[82] = t32;
+	} else t32 = $[82];
+	let t33;
+	if ($[83] !== t29 || $[84] !== t32) {
+		t33 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 			className: "flex items-start justify-between gap-5 border-t border-(--dsw-alias-border-l3) px-4 py-3",
-			children: [t29, t33]
+			children: [t29, t32]
 		});
-		$[79] = t29;
-		$[80] = t33;
-		$[81] = t34;
-	} else t34 = $[81];
-	const t35 = pending || !dirty;
+		$[83] = t29;
+		$[84] = t32;
+		$[85] = t33;
+	} else t33 = $[85];
+	let t34;
+	if ($[86] !== t) {
+		t34 = t("settingAutoArchiveWorkers");
+		$[86] = t;
+		$[87] = t34;
+	} else t34 = $[87];
+	let t35;
+	if ($[88] !== t34) {
+		t35 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("h4", {
+			className: "m-0 text-xs font-medium",
+			children: t34
+		});
+		$[88] = t34;
+		$[89] = t35;
+	} else t35 = $[89];
 	let t36;
-	if ($[82] !== t) {
-		t36 = t("settingDiscard");
-		$[82] = t;
-		$[83] = t36;
-	} else t36 = $[83];
+	if ($[90] !== t) {
+		t36 = t("settingAutoArchiveWorkersHelp");
+		$[90] = t;
+		$[91] = t36;
+	} else t36 = $[91];
 	let t37;
-	if ($[84] !== onDiscard || $[85] !== t35 || $[86] !== t36) {
-		t37 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+	if ($[92] !== t36) {
+		t37 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+			className: "m-0 mt-1.5 max-w-lg text-xs leading-5 text-(--dsw-alias-label-secondary)",
+			children: t36
+		});
+		$[92] = t36;
+		$[93] = t37;
+	} else t37 = $[93];
+	let t38;
+	if ($[94] !== t35 || $[95] !== t37) {
+		t38 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			className: "min-w-0",
+			children: [t35, t37]
+		});
+		$[94] = t35;
+		$[95] = t37;
+		$[96] = t38;
+	} else t38 = $[96];
+	const t39 = value.autoArchiveWorkers;
+	let t40;
+	if ($[97] !== t) {
+		t40 = t("settingAutoArchiveWorkers");
+		$[97] = t;
+		$[98] = t40;
+	} else t40 = $[98];
+	let t41;
+	if ($[99] !== onChange) {
+		t41 = (autoArchiveWorkers) => onChange({ autoArchiveWorkers });
+		$[99] = onChange;
+		$[100] = t41;
+	} else t41 = $[100];
+	let t42;
+	if ($[101] !== pending || $[102] !== t40 || $[103] !== t41 || $[104] !== value.autoArchiveWorkers) {
+		t42 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Switch, {
+			disabled: pending,
+			checked: t39,
+			label: t40,
+			onChange: t41
+		});
+		$[101] = pending;
+		$[102] = t40;
+		$[103] = t41;
+		$[104] = value.autoArchiveWorkers;
+		$[105] = t42;
+	} else t42 = $[105];
+	let t43;
+	if ($[106] !== t38 || $[107] !== t42) {
+		t43 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			className: "flex items-start justify-between gap-5 border-t border-(--dsw-alias-border-l3) px-4 py-3",
+			children: [t38, t42]
+		});
+		$[106] = t38;
+		$[107] = t42;
+		$[108] = t43;
+	} else t43 = $[108];
+	const t44 = pending || !dirty;
+	let t45;
+	if ($[109] !== t) {
+		t45 = t("settingDiscard");
+		$[109] = t;
+		$[110] = t45;
+	} else t45 = $[110];
+	let t46;
+	if ($[111] !== onDiscard || $[112] !== t44 || $[113] !== t45) {
+		t46 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
 			type: "button",
 			size: "sm",
 			variant: "ghost",
-			disabled: t35,
+			disabled: t44,
 			onClick: onDiscard,
-			children: t36
+			children: t45
 		});
-		$[84] = onDiscard;
-		$[85] = t35;
-		$[86] = t36;
-		$[87] = t37;
-	} else t37 = $[87];
-	const t38 = pending || !dirty || !valid;
-	const t39 = pending ? "channelSaving" : "settingSave";
-	let t40;
-	if ($[88] !== t || $[89] !== t39) {
-		t40 = t(t39);
-		$[88] = t;
-		$[89] = t39;
-		$[90] = t40;
-	} else t40 = $[90];
-	let t41;
-	if ($[91] !== t38 || $[92] !== t40) {
-		t41 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+		$[111] = onDiscard;
+		$[112] = t44;
+		$[113] = t45;
+		$[114] = t46;
+	} else t46 = $[114];
+	const t47 = pending || !dirty || !valid;
+	const t48 = pending ? "channelSaving" : "settingSave";
+	let t49;
+	if ($[115] !== t || $[116] !== t48) {
+		t49 = t(t48);
+		$[115] = t;
+		$[116] = t48;
+		$[117] = t49;
+	} else t49 = $[117];
+	let t50;
+	if ($[118] !== t47 || $[119] !== t49) {
+		t50 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
 			type: "submit",
 			size: "sm",
 			variant: "primary",
-			disabled: t38,
-			children: t40
+			disabled: t47,
+			children: t49
 		});
-		$[91] = t38;
-		$[92] = t40;
-		$[93] = t41;
-	} else t41 = $[93];
-	let t42;
-	if ($[94] !== t37 || $[95] !== t41) {
-		t42 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("footer", {
+		$[118] = t47;
+		$[119] = t49;
+		$[120] = t50;
+	} else t50 = $[120];
+	let t51;
+	if ($[121] !== t46 || $[122] !== t50) {
+		t51 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("footer", {
 			className: "flex flex-wrap items-center justify-end gap-2 border-t border-(--dsw-alias-border-l3) bg-(--dsw-alias-card-fill) px-4 py-2.5",
-			children: [t37, t41]
+			children: [t46, t50]
 		});
-		$[94] = t37;
-		$[95] = t41;
-		$[96] = t42;
-	} else t42 = $[96];
-	let t43;
-	if ($[97] !== t10 || $[98] !== t24 || $[99] !== t3 || $[100] !== t34 || $[101] !== t4 || $[102] !== t42) {
-		t43 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("form", {
+		$[121] = t46;
+		$[122] = t50;
+		$[123] = t51;
+	} else t51 = $[123];
+	let t52;
+	if ($[124] !== t10 || $[125] !== t24 || $[126] !== t3 || $[127] !== t33 || $[128] !== t4 || $[129] !== t43 || $[130] !== t51) {
+		t52 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("form", {
 			className: "overflow-hidden rounded-2xl border border-(--dsw-alias-border-l3) bg-(--dsw-alias-bg-layer-1)",
 			"aria-labelledby": t3,
 			onSubmit: t4,
 			children: [
 				t10,
 				t24,
-				t34,
-				t42
+				t33,
+				t43,
+				t51
 			]
 		});
-		$[97] = t10;
-		$[98] = t24;
-		$[99] = t3;
-		$[100] = t34;
-		$[101] = t4;
-		$[102] = t42;
-		$[103] = t43;
-	} else t43 = $[103];
-	return t43;
+		$[124] = t10;
+		$[125] = t24;
+		$[126] = t3;
+		$[127] = t33;
+		$[128] = t4;
+		$[129] = t43;
+		$[130] = t51;
+		$[131] = t52;
+	} else t52 = $[131];
+	return t52;
 }
 function _temp$15(name) {
 	return /^[a-z0-9][\w.-]{0,254}$/i.test(name);
 }
 // src/utils/repository.ts
-function parseGitRemote(value) {
+function parseGitRemote(value, site) {
 	const invalid = () => /* @__PURE__ */ new Error("invalid_repository_remote");
 	if (typeof value !== "string" || !value || value !== value.trim() || /[\s\\%]/.test(value)) throw invalid();
 	const scp = /^git@([^/:]+):(.+)$/.exec(value);
@@ -62647,19 +62981,34 @@ function parseGitRemote(value) {
 	} catch {
 		throw invalid();
 	}
-	if (!["https:", "ssh:"].includes(url.protocol) || !url.hostname || url.password || url.search || url.hash || (url.protocol === "https:" ? Boolean(url.username) : url.username !== "git" || Boolean(url.port))) throw invalid();
+	if (![
+		"http:",
+		"https:",
+		"ssh:"
+	].includes(url.protocol) || !url.hostname || url.password || url.search || url.hash) throw invalid();
+	if (url.protocol === "ssh:" ? url.username !== "git" || Boolean(url.port) : Boolean(url.username) || url.hostname === "github.com" && (url.protocol !== "https:" || Boolean(url.port))) throw invalid();
 	const segments = (scp ? scp[2] : value.slice(value.indexOf("://") + 3).replace(/^[^/]+\//, "")).replace(/\/$/, "").replace(/\.git$/, "").split("/");
 	if (segments.length < 2 || !segments.every((segment) => /^\w[\w.-]*$/.test(segment) && !segment.endsWith(".") && !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment))) throw invalid();
 	const owner = segments.slice(0, -1).join("/");
 	const name = segments.at(-1);
-	const webUrl = `https://${url.host}/${segments.join("/")}`;
+	const webUrl = `${webProtocol(site, url.host, url.protocol)}//${url.host}/${segments.join("/")}`;
 	return {
 		host: url.host,
 		owner,
 		name,
-		remoteUrl: url.protocol === "https:" ? `${webUrl}.git` : `git@${url.hostname}:${segments.join("/")}.git`,
+		remoteUrl: url.protocol === "ssh:" ? `git@${url.hostname}:${segments.join("/")}.git` : `${webUrl}.git`,
 		webUrl
 	};
+}
+/** ssh 远端没有网页协议，按渠道配置的站点协议归一；站点不是同一台主机时退回 https。 */
+function webProtocol(site, host, protocol) {
+	if (protocol !== "ssh:" || !site) return protocol;
+	try {
+		const configured = new URL(site);
+		return configured.host === host && configured.protocol === "http:" ? "http:" : "https:";
+	} catch {
+		return "https:";
+	}
 }
 function parseRepositoryRemote(value, gitlabHost = "https://gitlab.com") {
 	const invalid = () => /* @__PURE__ */ new Error("invalid_repository_remote");
@@ -62669,8 +63018,8 @@ function parseRepositoryRemote(value, gitlabHost = "https://gitlab.com") {
 	} catch {
 		throw invalid();
 	}
-	if (configured.protocol !== "https:" || configured.username || configured.password || configured.pathname !== "/" || configured.search || configured.hash) throw invalid();
-	const remote = parseGitRemote(value);
+	if (!["http:", "https:"].includes(configured.protocol) || configured.username || configured.password || configured.pathname !== "/" || configured.search || configured.hash) throw invalid();
+	const remote = parseGitRemote(value, gitlabHost);
 	const platform = remote.host === "github.com" ? "github" : remote.host === configured.host ? "gitlab" : null;
 	if (!platform || platform === "github" && remote.owner.includes("/")) throw invalid();
 	return {
@@ -62830,6 +63179,34 @@ function AddRepository() {
 	] });
 }
 // src/client/pages/setting/components/projects.tsx
+const COLLECTION_REASONS = {
+	repository_mismatch: "settingCollectionReasonRepositoryMismatch",
+	invalid_channel_host: "settingCollectionReasonInvalidHost",
+	not_logged_in: "settingCollectionReasonNotLoggedIn",
+	forbidden: "settingCollectionReasonForbidden",
+	not_found: "settingCollectionReasonNotFound",
+	rate_limited: "settingCollectionReasonRateLimited",
+	channel_disabled: "settingCollectionReasonChannelDisabled",
+	unknown_repository: "settingCollectionReasonUnknownRepository",
+	account_mismatch: "settingCollectionReasonAccountMismatch",
+	environment_identity_changed: "settingCollectionReasonIdentityChanged",
+	invalid_response: "settingCollectionReasonInvalidResponse",
+	remote_rejected: "settingCollectionReasonRemoteRejected"
+};
+function collectionReason(t, code) {
+	if (code.startsWith("transport_unknown")) return t("settingCollectionReasonTransport");
+	const key = COLLECTION_REASONS[code];
+	return key ? t(key) : code;
+}
+/** 网络抖动和中断是暂时的，不该当成采集失败长期挂在项目上。 */
+function transient(code) {
+	return code.startsWith("transport_unknown") || code === "interrupted";
+}
+function collectionFailure(collection) {
+	if (collection.ok) return [];
+	const reasons = collection.reasons.filter((code) => !transient(code));
+	return [...new Set(reasons)];
+}
 function Projects({ onNotice }) {
 	const { t } = useTranslation();
 	const client = useQueryClient();
@@ -62986,15 +63363,25 @@ function Projects({ onNotice }) {
 								})
 							}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 								className: "min-w-0 pt-0.5",
-								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-									className: "truncate text-[13px] leading-5 font-medium text-(--dsw-alias-label-primary)",
-									children: project_4.name
-								}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-									id: pathId,
-									className: "m-0 mt-1 truncate font-mono text-[11px] leading-5 text-(--dsw-alias-label-tertiary)",
-									title: project_4.repository.webUrl,
-									children: `${project_4.repository.platform}:${project_4.repository.owner}/${project_4.repository.name}`
-								})]
+								children: [
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+										className: "truncate text-[13px] leading-5 font-medium text-(--dsw-alias-label-primary)",
+										children: project_4.name
+									}),
+									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+										id: pathId,
+										className: "m-0 mt-1 truncate font-mono text-[11px] leading-5 text-(--dsw-alias-label-tertiary)",
+										title: project_4.repository.webUrl,
+										children: `${project_4.repository.platform}:${project_4.repository.owner}/${project_4.repository.name}`
+									}),
+									project_4.collection && (project_4.collection.ok || collectionFailure(project_4.collection).length > 0) && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+										className: `m-0 mt-0.5 truncate text-[11px] leading-5 ${project_4.collection.ok ? "text-(--dsw-alias-label-tertiary)" : "text-(--dsw-alias-state-error-primary)"}`,
+										children: project_4.collection.ok ? t("settingCollectionOk", { time: new Date(project_4.collection.collectedAt).toLocaleTimeString() }) : t("settingCollectionFailed", {
+											reasons: collectionFailure(project_4.collection).map((code) => collectionReason(t, code)).join("、"),
+											time: new Date(project_4.collection.collectedAt).toLocaleTimeString()
+										})
+									})
+								]
 							})]
 						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
 							className: "ml-auto flex shrink-0 items-center gap-2",
@@ -63411,9 +63798,10 @@ const NUMERIC = [
 	"deliveryRetryCeilingSeconds"
 ];
 function toRuntime(value) {
-	const { administrators, maxWorkers, backgroundLimitMinutes, autoMerge, autoMergeMaxLines, autoArchiveWorkers, deliveryMaxAttempts, deliveryRetryCeilingSeconds } = value;
+	const { administrators, inferred, maxWorkers, backgroundLimitMinutes, autoMerge, autoMergeMaxLines, autoArchiveWorkers, deliveryMaxAttempts, deliveryRetryCeilingSeconds } = value;
 	return {
 		administrators,
+		inferred,
 		maxWorkers,
 		backgroundLimitMinutes,
 		autoMerge,
@@ -63424,7 +63812,7 @@ function toRuntime(value) {
 	};
 }
 function sameSettings(left, right) {
-	return administratorSignature(left.administrators) === administratorSignature(right.administrators) && NUMERIC.every((key) => left[key] === right[key]);
+	return administratorSignature(left.administrators) === administratorSignature(right.administrators) && left.inferred === right.inferred && NUMERIC.every((key) => left[key] === right[key]);
 }
 function numbersValid(value) {
 	return Object.entries(LIMITS).every(([key, limits]) => {
@@ -63527,6 +63915,7 @@ function Setting() {
 			setDraft((current_1) => current_1 && (section === "general" ? {
 				...current_1,
 				administrators: [...baseline.administrators],
+				inferred: baseline.inferred,
 				autoArchiveWorkers: baseline.autoArchiveWorkers
 			} : {
 				...current_1,
@@ -63565,7 +63954,7 @@ function Setting() {
 	const dirtyOf = t10;
 	let t11;
 	if ($[20] !== baseline || $[21] !== draft) {
-		t11 = draft !== null && baseline !== null && (administratorSignature(draft.administrators) !== administratorSignature(baseline.administrators) || draft.autoArchiveWorkers !== baseline.autoArchiveWorkers);
+		t11 = draft !== null && baseline !== null && (administratorSignature(draft.administrators) !== administratorSignature(baseline.administrators) || draft.inferred !== baseline.inferred || draft.autoArchiveWorkers !== baseline.autoArchiveWorkers);
 		$[20] = baseline;
 		$[21] = draft;
 		$[22] = t11;
@@ -64479,11 +64868,12 @@ function Relations(t0) {
 		t3 = Symbol.for("react.early_return_sentinel");
 		bb0: {
 			const statusLabels = {
-				waiting: "overviewStatusWaiting",
 				queued: "ticketStatusQueued",
 				running: "overviewStatusRunning",
+				idle: "ticketStatusIdle",
 				review: "overviewStatusReview",
 				done: "overviewCompleted",
+				completed: "overviewCompleted",
 				cancelled: "ticketStatusCancelled"
 			};
 			if (error) {
@@ -64521,8 +64911,12 @@ function Relations(t0) {
 								children: task_0.title
 							})]
 						}), task_0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tag, {
-							tone: task_0.prepareError ? "danger" : task_0.status === "done" ? "success" : task_0.status === "review" ? "warning" : task_0.status === "running" ? "info" : "quiet",
-							children: task_0.paused && task_0.status !== "done" && task_0.status !== "cancelled" ? t("ticketStatusPaused") : t(statusLabels[task_0.status])
+							tone: task_0.prepareError ? "danger" : ["done", "completed"].includes(task_0.status) ? "success" : task_0.status === "review" ? "warning" : task_0.status === "running" ? "info" : "quiet",
+							children: task_0.paused && ![
+								"done",
+								"completed",
+								"cancelled"
+							].includes(task_0.status) ? t("ticketStatusPaused") : t(statusLabels[task_0.status])
 						})]
 					}, link.ticketId + link.relatedId + link.kind);
 				})
@@ -64693,7 +65087,7 @@ function TicketDetail() {
 	const channel_0 = t13;
 	let t14;
 	if ($[29] !== task) {
-		t14 = task?.status !== "waiting" && task?.startedAt ? Math.max(0, Math.floor((new Date(task.endedAt ?? /* @__PURE__ */ new Date()).getTime() - new Date(task.startedAt).getTime()) / 1e3)) : null;
+		t14 = task?.status !== "queued" && task?.startedAt ? Math.max(0, Math.floor((new Date(task.endedAt ?? /* @__PURE__ */ new Date()).getTime() - new Date(task.startedAt).getTime()) / 1e3)) : null;
 		$[29] = task;
 		$[30] = t14;
 	} else t14 = $[30];
@@ -64730,14 +65124,19 @@ function TicketDetail() {
 	let t24;
 	if ($[38] !== cancel.isPending || $[39] !== channel_0 || $[40] !== ctx || $[41] !== detail || $[42] !== error || $[43] !== go || $[44] !== isLoading || $[45] !== latest || $[46] !== pause || $[47] !== returnTo || $[48] !== seconds || $[49] !== supervisors || $[50] !== t || $[51] !== task || $[52] !== unavailable) {
 		const statusLabels = {
-			waiting: "overviewStatusWaiting",
 			queued: "ticketStatusQueued",
 			running: "overviewStatusRunning",
+			idle: "ticketStatusIdle",
 			review: "overviewStatusReview",
 			done: "overviewCompleted",
+			completed: "overviewCompleted",
 			cancelled: "ticketStatusCancelled"
 		};
-		const attention = Boolean(task?.prepareError || task?.paused) && task?.status !== "done" && task?.status !== "cancelled";
+		const attention = Boolean(task && (task.prepareError || task.paused) && ![
+			"done",
+			"completed",
+			"cancelled"
+		].includes(task.status));
 		t18 = "@container flex min-w-0 flex-col gap-5 pb-10";
 		if ($[60] !== t) {
 			t19 = t("ticketDetail");
@@ -64821,7 +65220,7 @@ function TicketDetail() {
 							className: "text-xs text-(--dsw-alias-label-tertiary)",
 							children: task.id
 						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tag, {
-							tone: attention ? "danger" : task.status === "done" ? "success" : task.status === "running" ? "info" : task.status === "review" ? "warning" : "quiet",
+							tone: attention ? "danger" : ["done", "completed"].includes(task.status) ? "success" : task.status === "running" ? "info" : task.status === "review" ? "warning" : "quiet",
 							children: attention ? t(task.paused ? "ticketStatusPaused" : "overviewStatusIntervention") : t(statusLabels[task.status])
 						})]
 					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("h2", {
@@ -64834,7 +65233,11 @@ function TicketDetail() {
 						className: "flex flex-wrap items-center justify-end gap-2",
 						children: [
 							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(PrStatus, { ticket: task }),
-							task.status !== "done" && task.status !== "cancelled" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+							![
+								"done",
+								"completed",
+								"cancelled"
+							].includes(task.status) && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
 								variant: "outline",
 								size: "sm",
 								disabled: pause.isPending,
@@ -64903,7 +65306,7 @@ function TicketDetail() {
 						})]
 					}),
 					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(Metric, {
-						label: t(task.status === "waiting" ? "ticketWaitDuration" : "ticketExecutionDuration"),
+						label: t(task.status === "queued" ? "ticketWaitDuration" : "ticketExecutionDuration"),
 						icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ActivityIcon, {
 							width: 17,
 							height: 17
@@ -68278,6 +68681,7 @@ const store = (0, _deepseek_ai_dsh_client_store.defineStore)({
 	init: () => {
 		const saved = {
 			administrators: [],
+			inferred: "observe",
 			maxWorkers: 10,
 			backgroundLimitMinutes: 30,
 			autoMerge: false,
@@ -68416,6 +68820,231 @@ const store = (0, _deepseek_ai_dsh_client_store.defineStore)({
 		}
 	}
 });
+// src/client/ui/agent-preset/presets.ts
+/** 只由插件按预设拉起的内部会话使用，不进入新会话选择器。 */
+const INTERNAL = /* @__PURE__ */ new Set([
+	"manager",
+	"supervisor",
+	"worker"
+]);
+/** 官方 Coding Tools 关闭时同样从选择器撤下的内置预设。 */
+const CODING_TOOLS = /* @__PURE__ */ new Set(["ptc", "minimal"]);
+/** 新会话选择器可见的预设：排除内部角色与加载失败的声明，Coding Tools 关闭时与官方一致地隐藏 PTC / Minimal。 */
+function selectablePresets(presets, codingTools) {
+	return presets.filter((preset) => preset.broken === void 0 && !INTERNAL.has(preset.id) && (codingTools || !CODING_TOOLS.has(preset.id)));
+}
+/** 宿主默认预设不可见时的回退：第一个可见预设。 */
+function fallbackPreset(presets) {
+	return presets.find((preset) => preset.isDefault)?.id ?? presets[0]?.id ?? "";
+}
+// src/client/ui/agent-preset/seat.tsx
+const REFUSAL_HOLD_MS = 8e3;
+/** 官方内置预设没有自带 name，按 id 走本插件的字典；其余预设用自己发布的文案。 */
+const BUILT_IN_COPY = {
+	standard: {
+		name: "presetStandardName",
+		description: "presetStandardDescription"
+	},
+	ptc: {
+		name: "presetPtcName",
+		description: "presetPtcDescription"
+	},
+	minimal: {
+		name: "presetMinimalName",
+		description: "presetMinimalDescription"
+	},
+	cordis: {
+		name: "presetCordisName",
+		description: "presetCordisDescription"
+	}
+};
+function presetText(preset, t) {
+	const copy = preset.name === void 0 ? BUILT_IN_COPY[preset.id] : void 0;
+	if (copy !== void 0) return {
+		name: t(copy.name),
+		description: t(copy.description)
+	};
+	return {
+		name: preset.name ?? preset.id,
+		...preset.description === void 0 ? {} : { description: preset.description }
+	};
+}
+/** 新会话选择器背后的一次性预设选择：挑中的预设先落在这，等空白会话出现后再交给宿主。 */
+var PresetSeatController = class {
+	ctx;
+	developerTools;
+	store = (0, _deepseek_ai_dsh_client_store.createSnapshotStore)({
+		options: [],
+		current: "",
+		busy: false,
+		error: null
+	});
+	staged;
+	generation = 0;
+	constructor(ctx, developerTools) {
+		this.ctx = ctx;
+		this.developerTools = developerTools;
+	}
+	async load() {
+		const generation = ++this.generation;
+		const result = await this.ctx.remote.agentPresets.list();
+		if (generation !== this.generation) return;
+		if (!result.ok) {
+			this.set({ error: result.error.message });
+			return;
+		}
+		const options = selectablePresets(result.value.presets, this.developerTools.getSnapshot());
+		if (this.staged !== void 0 && !options.some((preset) => preset.id === this.staged)) this.staged = void 0;
+		this.set({
+			options,
+			current: this.staged ?? presetOf(this.mainBlankSession()) ?? fallbackPreset(options),
+			error: null
+		});
+		this.reconcile();
+	}
+	select(id) {
+		if (this.store.getSnapshot().busy || !this.store.getSnapshot().options.some((preset) => preset.id === id)) return;
+		this.staged = id;
+		this.set({
+			current: id,
+			error: null
+		});
+		this.apply();
+	}
+	/** 会话列表或 Coding Tools 变化后，把舞台选择交给当前空白会话，并纠正隐藏的宿主默认。 */
+	reconcile() {
+		const options = this.store.getSnapshot().options;
+		if (this.staged !== void 0) {
+			this.apply();
+			return;
+		}
+		if (!options.length) return;
+		const session = this.mainBlankSession();
+		const actual = presetOf(session);
+		if (session?.blank && actual !== void 0 && !options.some((preset) => preset.id === actual)) {
+			this.select(fallbackPreset(options));
+			return;
+		}
+		const current = actual !== void 0 && options.some((preset) => preset.id === actual) ? actual : this.store.getSnapshot().current;
+		if (current !== this.store.getSnapshot().current) this.set({ current });
+	}
+	dismiss() {
+		if (this.store.getSnapshot().error !== null) this.set({ error: null });
+	}
+	set(patch) {
+		this.store.set({
+			...this.store.getSnapshot(),
+			...patch
+		});
+	}
+	mainBlankSession() {
+		return Object.values(this.ctx.sessions.list.getSnapshot().byId).find((session) => session.blank && (session.retainedBy.mainView ?? 0) > 0);
+	}
+	async apply() {
+		const staged = this.staged;
+		if (staged === void 0 || this.store.getSnapshot().busy) return;
+		const session = this.mainBlankSession();
+		if (!session) return;
+		if (presetOf(session) === staged) {
+			this.staged = void 0;
+			return;
+		}
+		this.set({
+			busy: true,
+			error: null
+		});
+		const result = await this.ctx.remote.agentPresets.select(session.id, staged);
+		if (result.ok) {
+			this.staged = void 0;
+			this.set({
+				busy: false,
+				current: result.value
+			});
+			return;
+		}
+		this.staged = void 0;
+		this.set({
+			busy: false,
+			error: result.error.message,
+			current: presetOf(session) ?? fallbackPreset(this.store.getSnapshot().options)
+		});
+	}
+};
+function PresetSeat({ sessionId, useSessionRetainInfo, load, select, dismiss, usePresetSeat, t }) {
+	const main = useSessionRetainInfo((info) => sessionId === void 0 || (info?.retainedBy.mainView ?? 0) > 0);
+	const state = usePresetSeat((snapshot) => snapshot);
+	const [open, setOpen] = (0, react.useState)(false);
+	(0, react.useEffect)(() => {
+		if (main) load();
+	}, [main, load]);
+	if (!main || state.options.length === 0) return null;
+	const chosenText = presetText(state.options.find((option) => option.id === state.current) ?? state.options[0], t);
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Menu, {
+		open: open && state.options.length > 0,
+		onClose: () => {
+			setOpen(false);
+		},
+		items: state.options.map((option_0) => {
+			const text = presetText(option_0, t);
+			return {
+				id: option_0.id,
+				label: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+					className: "flex max-w-70 flex-col gap-0.5",
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "text-[13px] leading-5 text-(--dsw-alias-label-primary)",
+						children: text.name
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "whitespace-normal text-xs leading-4 text-(--dsw-alias-label-caption)",
+						children: text.description ?? t("presetNoDescription")
+					})]
+				})
+			};
+		}),
+		selectedId: state.current,
+		onSelect: (id) => {
+			setOpen(false);
+			select(id);
+		},
+		align: "start",
+		portal: true,
+		className: "min-w-13.5 max-w-full",
+		anchor: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+			type: "button",
+			className: "inline-flex min-h-7 max-w-60 min-w-0 cursor-pointer items-center gap-1 rounded-(--dsw-radius-sm) border-0 bg-transparent px-2 text-[13px] leading-5 font-medium whitespace-nowrap text-(--dsw-alias-label-primary) hover:bg-(--dsw-alias-interactive-bg-hover) aria-[expanded=true]:bg-(--dsw-alias-interactive-bg-hover) disabled:cursor-default disabled:text-(--dsw-alias-label-quaternary)",
+			"aria-haspopup": "menu",
+			"aria-expanded": open && state.options.length > 0,
+			title: state.error ?? t("presetHint"),
+			disabled: state.busy || state.options.length === 0,
+			onClick: () => {
+				setOpen((value) => !value);
+			},
+			children: [
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconAgentPresetOutlineRegular, {
+					size: 16,
+					className: "shrink-0 text-(--dsw-alias-label-primary)"
+				}),
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "min-w-0 overflow-hidden text-ellipsis whitespace-nowrap",
+					children: chosenText.name
+				}),
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutlineRegular, {
+					size: 14,
+					className: "shrink-0 text-(--dsw-alias-label-caption)"
+				})
+			]
+		})
+	}), state.error !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Toast, {
+		text: t("presetSwitchFailed", { reason: state.error }),
+		icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconWarningOutlineRegular, { size: 16 }),
+		holdMs: REFUSAL_HOLD_MS,
+		anchor: document.querySelector("[data-composer-card]"),
+		onDone: dismiss
+	}, state.error)] });
+}
+function presetOf(session) {
+	const value = session?.projectionValues?.agentPreset;
+	return typeof value === "string" ? value : void 0;
+}
 // src/client/ui/mailbox/notification.tsx
 function Notification$1(t0) {
 	const $ = (0, import_dist.c)(49);
@@ -68598,11 +69227,17 @@ function _temp$1(block) {
 	return block.type === "text";
 }
 // src/client/ui/mailbox/panel.tsx
+/** 事件只是「可能变了」的信号：合并成一次请求，避免流式输出时把 mailbox 打成刷屏。 */
+const REFRESH_DELAY_MS = 250;
 function Panel({ sessionId }) {
 	const ctx = useDshContext();
 	const { t } = useTranslation();
 	const [collapsed, setCollapsed] = (0, react.useState)(true);
 	const listId = (0, react.useId)();
+	const managed = useQuery({
+		queryKey: keys.sessionRole,
+		queryFn: () => getApiSupermeshSessionRole()
+	}).data?.sessions.some((session) => session.sessionId === sessionId) === true;
 	const { state: mailbox, execute, error: error_0 } = useAsyncState(async (signal) => {
 		try {
 			const { mailbox: result } = await getApiSupermeshSessionIdMailbox({ id: sessionId }, { signal });
@@ -68616,28 +69251,46 @@ function Panel({ sessionId }) {
 		resetOnExecute: false
 	});
 	(0, react.useEffect)(() => {
+		if (!managed) return;
 		const reference = ctx.sessions.retain(sessionId, { source: "supermeshMailbox" });
 		const events = reference.binding.eventSource;
-		let request;
+		const controller = new AbortController();
+		let timer;
+		let running = false;
+		let queued = false;
 		const refresh = () => {
-			request?.abort();
-			request = new AbortController();
-			execute(0, request.signal);
+			if (running) {
+				queued = true;
+				return;
+			}
+			running = true;
+			execute(0, controller.signal).catch(() => void 0).finally(() => {
+				running = false;
+				if (queued && !controller.signal.aborted) {
+					queued = false;
+					timer = setTimeout(refresh, REFRESH_DELAY_MS);
+				}
+			});
+		};
+		const schedule = () => {
+			timer ??= setTimeout(refresh, REFRESH_DELAY_MS);
 		};
 		const unsubscribe = events.subscribe(() => {
 			const { change } = events.getSnapshot();
-			if (change.kind === "settle-assistant" || change.entries.some((entry) => entry.type === "event")) refresh();
+			if (change.kind === "settle-assistant" || change.entries.some((entry) => entry.type === "event")) schedule();
 		});
 		refresh();
 		return () => {
 			unsubscribe();
-			request.abort();
+			if (timer) clearTimeout(timer);
+			controller.abort();
 			reference.release();
 		};
 	}, [
 		ctx.sessions,
 		sessionId,
-		execute
+		execute,
+		managed
 	]);
 	if (error_0 || mailbox?.sessionId !== sessionId || mailbox.pendingCount === 0 || mailbox.messages.length === 0) return null;
 	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("section", {
@@ -68775,7 +69428,10 @@ const inject = [
 	"sessions",
 	"layout",
 	"uiWorkspace",
-	"uiConversation"
+	"uiConversation",
+	"configForms",
+	"remote",
+	"remote.agentPresets"
 ];
 function apply(ctx) {
 	ctx.effect(() => ctx.locale.register(NS, dicts), `${NS}: dictionaries`);
@@ -68820,6 +69476,24 @@ function apply(ctx) {
 			children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Panel$1, {})
 		})
 	})));
+	const presetSeat = new PresetSeatController(ctx, ctx.configForms.developerTools.enabled);
+	ctx.effect(() => ctx.sessions.list.subscribe(() => presetSeat.reconcile()), "supermesh:preset-seat:sessions");
+	ctx.effect(() => ctx.configForms.developerTools.enabled.subscribe(() => void presetSeat.load()), "supermesh:preset-seat:developer-tools");
+	ctx.slots.inject("conversation.hero.agentPreset", () => ctx.slots.register({
+		name: "conversation.hero.agentPreset",
+		priority: -10,
+		locale: NS,
+		inject: () => ({
+			hooks: { presetSeat: presetSeat.store },
+			load: () => presetSeat.load(),
+			select: (id) => {
+				presetSeat.select(id);
+			},
+			dismiss: () => {
+				presetSeat.dismiss();
+			}
+		})
+	}, PresetSeat));
 	ctx.slots.inject("conversation.chat.node", () => ctx.slots.register({
 		name: "conversation.chat.node",
 		key: "supermesh-mailbox-notification",
@@ -68836,13 +69510,16 @@ function apply(ctx) {
 		id: "supermesh-mailbox",
 		order: 1,
 		locale: NS
-	}, (props) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(PluginContext.Provider, {
-		value: {
-			ctx,
-			t: props.t
-		},
-		children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Panel, { sessionId: props.sessionId })
-	}, props.sessionId)));
+	}, (props) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(QueryClientProvider, {
+		client,
+		children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(PluginContext.Provider, {
+			value: {
+				ctx,
+				t: props.t
+			},
+			children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Panel, { sessionId: props.sessionId })
+		}, props.sessionId)
+	})));
 	ctx.slots.inject("sidebar.session.row.leading", () => ctx.slots.register({
 		name: "sidebar.session.row.leading",
 		id: `${PANEL_ID}:role-icon`,
