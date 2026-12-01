@@ -98,6 +98,9 @@ catalogs:
     '@deepseek-ai/dsh-agent-preset-registry':
       specifier: 0.2.2-rc.2
       version: 0.2.2-rc.2
+    '@deepseek-ai/dsh-api-gateway':
+      specifier: 0.2.2-rc.2
+      version: 0.2.2-rc.2
     '@deepseek-ai/dsh-api-session-controller':
       specifier: 0.2.2-rc.2
       version: 0.2.2-rc.2
@@ -320,6 +323,9 @@ importers:
       '@deepseek-ai/dsh-agent-preset-registry':
         specifier: catalog:dsh
         version: 0.2.2-rc.2(00fb5c9cc9c3808a5439d70381195d7d)
+      '@deepseek-ai/dsh-api-gateway':
+        specifier: catalog:dsh
+        version: 0.2.2-rc.2(@deepseek-ai/cordis@4.0.5)
       '@deepseek-ai/dsh-api-session-controller':
         specifier: catalog:dsh
         version: 0.2.2-rc.2(f2470dac7b43745d8044edfd5612ae11)
