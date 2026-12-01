@@ -84,9 +84,14 @@ async function observed(projectId: string, repository: string, branch: string): 
   const live = (await db.ticketThread.listFollowers(threadId)).some(follower => !['done', 'completed', 'cancelled'].includes(follower.status))
   if (live)
     return true
-  if (await db.ciWatch.findTarget('github', 'branch', ref))
+  const known = await db.ciWatch.findTarget('github', 'branch', ref)
+  const thread = await db.thread.findById(threadId)
+  if (known && thread)
     return false
-  const at = now()
-  await db.thread.record({ id: threadId, channelId: 'github', refId: ref, kind: 'ci', title: `CI ${branch}`, url: null, projectId, triage: 'claimed', triagedAt: at, createdAt: at, updatedAt: at })
-  return true
+  // 升级前的实现只在 CI 失败时建话题：补上话题作为订阅入口，已有基线的分支不必再跑一遍。
+  if (!thread) {
+    const at = now()
+    await db.thread.record({ id: threadId, channelId: 'github', refId: ref, kind: 'ci', title: `CI ${branch}`, url: null, projectId, triage: 'claimed', triagedAt: at, createdAt: at, updatedAt: at })
+  }
+  return !known
 }
