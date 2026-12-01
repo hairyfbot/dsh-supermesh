@@ -12,6 +12,7 @@ export interface Settings {
   autoArchiveWorkers: boolean
   deliveryMaxAttempts: number
   deliveryRetryCeilingSeconds: number
+  collectIntervalSeconds: number
   updatedAt: string
 }
 
