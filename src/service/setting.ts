@@ -14,6 +14,7 @@ const defaults: Settings = {
   autoArchiveWorkers: false,
   deliveryMaxAttempts: 3,
   deliveryRetryCeilingSeconds: 60,
+  collectIntervalSeconds: 60,
   updatedAt: '',
 }
 const limits = {
@@ -22,6 +23,7 @@ const limits = {
   autoMergeMaxLines: [1, 10000],
   deliveryMaxAttempts: [1, 20],
   deliveryRetryCeilingSeconds: [2, 3600],
+  collectIntervalSeconds: [60, 3600],
 } as const
 const roles = ['main', 'manager', 'project', 'worker', 'supervisor'] as const
 let writing: Promise<void> = Promise.resolve()
