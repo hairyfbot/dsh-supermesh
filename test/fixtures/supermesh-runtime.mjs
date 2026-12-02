@@ -51,7 +51,7 @@ const now = new Date().toISOString()
 const caseName = process.argv[2]
 // 只有需要真实工作树的用例才挂官方 worktree 服务：其余用例保持最小装配，
 // 免得沙箱策略等新服务改变它们正在验证的行为。
-const worktreeCases = new Set(['workerDispatchWorktree', 'workerDispatchFailure', 'workerRedispatch'])
+const worktreeCases = new Set(['workerDispatchWorktree', 'workerDispatchFailure', 'workerRedispatch', 'workerRestartBeforeDispatch'])
 let runtime
 
 async function start() {
@@ -720,7 +720,9 @@ const cases = {
     const dispatches = () => dispatchPrompts(queued.id, ticketId)
     await workers.reconcile()
     await settle()
-    assert.equal((await dispatches()).length, 1, 'the first dispatch must reach the worker session')
+    const initial = await dispatches()
+    assert.equal(initial.length, 1, 'the first dispatch must reach the worker session')
+    assert.match(initial[0], /执行配置：/, 'the first dispatch carries the full instructions')
     // worker 结束、票回 idle 之后不能自动重开：拿同一份 prompt 反复重派就是线上那个死循环。
     assert.equal((await db.worker.findById(queued.id)).status, 'ended')
     assert.equal((await db.ticket.findById(ticketId)).status, 'idle')
@@ -732,7 +734,10 @@ const cases = {
     await db.worker.queue(ticketId, p.id)
     await workers.reconcile()
     await waitFor(async () => (await dispatches()).length === 2)
-    assert.equal((await dispatches()).length, 2, 'an explicit re-queue must land a second prompt instead of being deduplicated by its request id')
+    const redispatched = await dispatches()
+    assert.equal(redispatched.length, 2, 'an explicit re-queue must land a second prompt instead of being deduplicated by its request id')
+    assert.match(redispatched[1], /恢复继续/, 'a re-dispatch must send a continuation note')
+    assert.doesNotMatch(redispatched[1], /执行配置：/, 'a re-dispatch must not paste the full dispatch prompt into the same session again')
   },
   async workerRestart(withWorktree = true) {
     const p = await project('restart-project')
@@ -752,7 +757,7 @@ const cases = {
     await session.create('worker', { sessionId: queued.id, ticketId, projectId: p.id, directory: p.directory })
     await db.worker.start(queued.id, now)
     await db.ticket.start(ticketId, now, now)
-    await session.send(queued.id, `${ticketId}: 执行这张票`, 'queue', 'restart:prompt')
+    await session.send(queued.id, `${ticketId}: 执行这张票`, 'queue', `supermesh:worker:${queued.id}:restart:prompt`)
     await settle()
     const dispatched = await session.history(queued.id)
     assert.equal(dispatched.events.some(event => event.type === 'turn/start'), true, 'the worker session must have run a turn before the restart')
@@ -787,6 +792,35 @@ const cases = {
     assert.equal(resumed.session.id, dispatched.session.id, '恢复必须续在同一个会话 id 上')
   },
   workerRestartWithoutWorktree: () => cases.workerRestart(false),
+  /**
+   * 重启前还没投递过派工指令：会话是空的，恢复只能补发一次完整指令，
+   * 不能只发恢复提示让 Worker 连票号都不知道。
+   */
+  async workerRestartBeforeDispatch() {
+    const p = await project('restart-empty-project')
+    await db.insertInto('channel').values({ id: 'github', name: 'GitHub', enabled: 0, host: null, createdAt: now }).onConflict(oc => oc.column('id').doNothing()).execute()
+    await initRepository(p.directory)
+    const ticketId = 'restart-empty-ticket'
+    await db.ticket.create({ id: ticketId, projectId: p.id, channelId: 'github', title: '重启补发完整指令', description: null, status: 'queued', createdAt: now, updatedAt: now, startedAt: null, endedAt: null, prUrl: null, prState: null, ciState: null, paused: 0, prepareError: null })
+    const queued = await db.worker.queue(ticketId, p.id)
+    await session.create('worker', { sessionId: queued.id, ticketId, projectId: p.id, directory: p.directory })
+    await db.worker.start(queued.id, now)
+    await db.ticket.start(ticketId, now, now)
+    // 会话存在、但还没有派工指令：上次在 session.create 之后、投递之前中断。
+    await settle()
+    await runtime.close()
+    runtime = await start()
+    await db.worker.start(queued.id, now)
+    await db.ticket.start(ticketId, now, now)
+    await workers.recover()
+    assert.equal((await db.worker.findById(queued.id)).status, 'queued', 'a session without a dispatch prompt must be requeued for the full instructions')
+    await workers.reconcile()
+    await settle()
+    const prompts = await dispatchPrompts(queued.id, ticketId)
+    assert.equal(prompts.length, 1, 'the first dispatch after recovery must deliver the full instructions')
+    assert.match(prompts[0], /执行配置：/, 'recovery without a prior dispatch must send the full prompt')
+    assert.equal((await db.worker.listByTicket(ticketId)).length, 1, 'recovery must not create a second worker record')
+  },
   /**
    * 首轮派工在 session.create 之后、worktree 建好之前失败：会话已经落盘，worker 还没有分支和工作树。
    * 下一轮派工必须补建工作树，不能降级到项目主 clone。
@@ -920,6 +954,53 @@ const cases = {
     assert.notEqual((await db.inbox.findById(ask.id)).answerRelayedAt, null, 'a delivered answer must be marked so it is never replayed')
     await inbox.deliverAnswers()
     assert.equal((await db.inbox.listAnswered()).length, 0, 'a delivered answer must not be queued again on the next pass')
+  },
+  /**
+   * Worker 这一轮结束、会话还在时，编排的 send 必须直接把它拉起来续上。
+   * 旧行为抛「Worker 已结束」，把编排逼回 create_worker 重派整条 prompt。
+   */
+  async sendEndedWorker() {
+    const p = await project('send-ended-project')
+    await db.insertInto('channel').values({ id: 'github', name: 'GitHub', enabled: 0, host: null, createdAt: now }).onConflict(oc => oc.column('id').doNothing()).execute()
+    const ticketId = 'send-ended-ticket'
+    await db.ticket.create({ id: ticketId, projectId: p.id, channelId: 'github', title: '结束后还能 send', description: null, status: 'queued', createdAt: now, updatedAt: now, startedAt: null, endedAt: null, prUrl: null, prState: null, ciState: null, paused: 0, prepareError: null })
+    const worker = await db.worker.queue(ticketId, p.id)
+    await session.create('worker', { sessionId: worker.id, ticketId, projectId: p.id, directory: p.directory })
+    await db.worker.start(worker.id, now)
+    await db.ticket.start(ticketId, now, now)
+    await session.send(worker.id, `${ticketId}: 执行这张票\n执行配置：{"autoMerge":true,"autoMergeMaxLines":200}`, 'queue', `supermesh:worker:${worker.id}:initial`)
+    await settle()
+    assert.equal((await db.worker.findById(worker.id)).status, 'ended', 'the first turn must finish and end the worker record')
+    assert.equal((await db.ticket.findById(ticketId)).status, 'idle', 'the ticket returns to idle between turns')
+
+    const manager = await session.activate(await session.create('project', { projectId: p.id }))
+    const listed = await runtime.ctx.tools.execute({
+      calls: [{ type: 'tool-call', id: 'call-list-ended', name: 'list_worker', arguments: '{}' }],
+      signal: AbortSignal.timeout(15000),
+      agent: manager,
+    })
+    assert.equal(listed.results[0].result.isError, false, `list_worker must succeed: ${JSON.stringify(listed.results[0].result)}`)
+    const listedText = listed.results[0].result.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n')
+    assert.deepEqual(JSON.parse(listedText).map(row => [row.id, row.status]), [[worker.id, 'inactive']], 'an ended but live worker stays listed so send can resume it')
+
+    const held = runtime.holdPreStep()
+    const outcome = await runtime.ctx.tools.execute({
+      calls: [{ type: 'tool-call', id: 'call-send-ended', name: 'send', arguments: JSON.stringify({ workerId: worker.id, text: '继续：把 review 意见改掉', mode: 'queue' }) }],
+      signal: AbortSignal.timeout(15000),
+      agent: manager,
+    })
+    assert.equal(outcome.results[0].result.isError, false, `send must accept an ended but live worker: ${JSON.stringify(outcome.results[0].result)}`)
+    await held.entered
+    assert.equal((await db.worker.findById(worker.id)).status, 'running', 'send must put the worker record back to running')
+    assert.equal((await db.ticket.findById(ticketId)).status, 'running', 'send must put the ticket back to running')
+    held.release()
+    await settle()
+    const texts = (await session.history(worker.id)).events.flatMap(event => event.type === 'user/message'
+      ? [event.data]
+      : event.type === 'agent/inbox/spliced' ? event.data.inserted : []).flatMap(message => message.content.flatMap(part => part.type === 'text' ? [part.text] : []))
+    assert.equal(texts.some(text => text.includes('继续：把 review 意见改掉')), true, 'the message must reach the ended worker session')
+    assert.equal(texts.filter(text => text.includes(`${ticketId}: 执行这张票`)).length, 1, 'send must not re-dispatch the worker prompt')
+    assert.equal(texts.filter(text => text.includes('执行配置：')).length, 1, 'send must not paste the full dispatch prompt again')
   },
   /** 对外回复彻底送不出去时，必须让编排知道「这条没送到」，而不是只在行上留个错误码。 */
   async replyFailure() {

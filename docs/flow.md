@@ -187,7 +187,8 @@ stateDiagram-v2
 `branch` / `worktree` 缺失时插件补建，建不出来就整票退回 `queued` 并留 `prepareError`，
 绝不降级到项目主 clone —— 那等于让多个 Worker 抢同一个 checkout。
 
-应用重启时，仍在运行且会话可恢复的 Worker 沿用原会话和派工时间。空闲时向原会话发送恢复提示。
+应用重启时，仍在运行且会话可恢复的 Worker 沿用原会话和派工时间。空闲时只向原会话发送恢复提示；
+会话里还没有派工记录的退回 `queued`，补发一次完整指令。
 
 | `WorkerEndReason` | 编排动作 |
 | --- | --- |
@@ -198,6 +199,9 @@ stateDiagram-v2
 
 **重开必须重新投递**：`queued → running` 每一轮都用新的 requestId 投 prompt。
 会话控制器按 rpcId 去重，复用同一个 id 会让重派工被静默吞掉 —— worker 置 `running`、会话里却什么都没有。
+**完整派工指令只在首次派发时投一次。** 重派（`create_worker` / `retry_ticket` / 渠道新事实 / 恢复）
+复用同一个会话，只投「恢复通知 + 最新来源触发」的短消息；再铺一遍完整指令会让 Worker 重读范围、
+重复已经做过的外部动作。
 
 **`idle` 不自动重开**：worker 结束后回 `idle` 是等新事实（评论、`retry_ticket`、编排 `send`），
 拿同一份 prompt 反复重派只会让票在 `idle` / `running` 之间空转。
@@ -307,7 +311,8 @@ flowchart LR
 
 **Worker 这一轮结束了不等于会话没了。** `worker.status = ended` 只表示当前回合跑完，
 票还在等答案时这就是常态：投递侧会把 Worker 重新拉起来（记录回 `running`、票回 `running`），
-答案照常送进它的会话。只有会话已经归档、再也解析不出来时，才改投它所属项目的编排
+答案照常送进它的会话。编排的 `send` 走同一条恢复路径，不需要先 `create_worker` 重派。
+只有会话已经归档、再也解析不出来时，才改投它所属项目的编排
 （`kind=notice`，并写明退回原因）—— 那条答案对人仍然有用，烂在队列里等于丢了。
 
 答案交出去（送进会话或改投）就写 `answerRelayedAt`，投递队列按这一列为准。

@@ -97,3 +97,26 @@ describe('派工排队', () => {
     expect((await ticket.findById('T-003'))?.status).toBe('queued')
   })
 })
+
+describe('这一轮结束后的 Worker 续跑', () => {
+  const ended = (id: string, ticketId: string) => connection.insertInto('worker').values({ id, ticketId, status: 'ended', createdAt: at, startedAt: at, endedAt: at, title: ticketId, endedReason: 'completed', branch: null, worktree: null, reportState: null, report: null, reportAt: null, backgroundUntil: null, recoveryNote: null }).execute()
+
+  it('会话还在时把 Worker 和票一起拉回 running', async () => {
+    await ended('w-1', 'T-003')
+    expect(await worker.resume('w-1', later)).toBe(true)
+    expect(await worker.findById('w-1')).toMatchObject({ status: 'running', startedAt: at, endedAt: null, endedReason: null })
+    expect(await ticket.findById('T-003')).toMatchObject({ status: 'running', startedAt: later })
+  })
+
+  it('票已终态时不再拉起票面', async () => {
+    await ended('w-2', 'T-001')
+    expect(await worker.resume('w-2', later)).toBe(true)
+    expect((await ticket.findById('T-001'))?.status).toBe('cancelled')
+  })
+
+  it('还在跑的记录不重复拉起', async () => {
+    await connection.insertInto('worker').values({ id: 'w-3', ticketId: 'T-003', status: 'running', createdAt: at, startedAt: at, endedAt: null, title: 'T-003', endedReason: null, branch: null, worktree: null, reportState: null, report: null, reportAt: null, backgroundUntil: null, recoveryNote: null }).execute()
+    expect(await worker.resume('w-3', later)).toBe(false)
+    expect((await ticket.findById('T-003'))?.status).toBe('queued')
+  })
+})
