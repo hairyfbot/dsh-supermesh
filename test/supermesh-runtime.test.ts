@@ -93,11 +93,13 @@ describe('supermesh services composed with the installed official runtime', () =
     ['workerRedispatch', 'a requeued worker receives the dispatch prompt again instead of being deduplicated by request id'],
     ['workerRestart', 'a restart reuses the persisted worker session instead of recreating the worker and re-running the ticket'],
     ['workerRestartWithoutWorktree', 'a restart resumes a persisted worker in the project directory without sending another dispatch prompt'],
+    ['workerRestartBeforeDispatch', 'a restart before the first prompt re-queues the worker so the full instructions are delivered exactly once'],
     ['workerDispatchNotice', 'a dispatchable ticket only notifies the project orchestrator once instead of creating a worker itself'],
     ['workerDispatchWorktree', 'a dispatch without a worktree creates one instead of running in the project clone'],
     ['workerDispatchFailure', 'a dispatch that cannot create a worktree fails loudly instead of falling back to the project directory'],
     ['answerRelay', 'an answer for an archived worker is relayed to the project orchestrator with the reason and never replayed'],
     ['answerResume', 'an answer for an ended but live worker resumes it and reaches its session instead of being dropped'],
+    ['sendEndedWorker', 'send resumes an ended worker session instead of being rejected and forcing a full re-dispatch'],
     ['roleMarker', 'only the four role sessions receive the bot identity marker'],
     ['sendDelivery', 'running sessions steer at the next step while idle sessions and explicit queues open a new turn'],
   ])('%s: %s', async (name) => {

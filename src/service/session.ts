@@ -312,6 +312,23 @@ export const session = defineService({
     }
     return receipts
   },
+  /**
+   * 会话里是否已经投递过派工指令。派工 prompt 的 rpcId 固定以
+   * `supermesh:worker:<id>:` 开头：有记录说明 Worker 已经知道票号、标题和边界，
+   * 重派只能发续跑通知，不能再把整条指令铺一遍。
+   */
+  async dispatched(id: string): Promise<boolean> {
+    const { events } = await getServerContext<Context>(server).sessionQuery.readSession(SessionId(id))
+    const prefix = `supermesh:worker:${id}:`
+    return events.some((event) => {
+      const messages = event.type === 'user/message'
+        ? [event.data]
+        : event.type === 'agent/inbox/spliced'
+          ? event.data.inserted
+          : []
+      return messages.some(message => message.source.kind === 'user' && 'rpcId' in message.source && typeof message.source.rpcId === 'string' && message.source.rpcId.startsWith(prefix))
+    })
+  },
   async activity(id: string): Promise<{ running: boolean, background: boolean, queued: boolean }> {
     const ctx = getServerContext<Context>(server)
     const activities = await ctx.waterfall('workspace/session-activity', { sessionId: SessionId(id) }, () => Promise.resolve([]))
