@@ -1,7 +1,7 @@
 import type { GetApiSupermeshNodeResponse } from '@/client/apis/index.type'
 import { describe, expect, it } from 'vitest'
 import { AGENT_GRAPH } from '@/client/config/constants'
-import { graphBounds, layoutGraph, taskGridColumns, zoomViewportAt } from '@/client/pages/overview/components/graph-layout'
+import { graphBounds, layoutGraph, zoomViewportAt } from '@/client/pages/overview/components/graph-layout'
 
 function overlaps(a: { x: number, y: number }, b: { x: number, y: number }): boolean {
   return a.x < b.x + AGENT_GRAPH.nodeWidth
@@ -11,7 +11,7 @@ function overlaps(a: { x: number, y: number }, b: { x: number, y: number }): boo
 }
 
 describe('graph-layout', () => {
-  it('uses multi-column grid for 40+ tasks without overlapping nodes', () => {
+  it('stacks overflow tasks and sessions by default and expands into containers on demand', () => {
     const nodes: GetApiSupermeshNodeResponse = [
       { id: 'channel', kind: 'channel', label: 'GitHub', status: 'configured', projectId: null, ticketId: null, sessionId: null },
       { id: 'orchestrator', kind: 'orchestrator', label: 'main-1', status: 'running', projectId: null, ticketId: null, sessionId: 'main-1' },
@@ -33,34 +33,50 @@ describe('graph-layout', () => {
         ticketId: `t${index}`,
         sessionId: null,
       })),
-      { id: 'worker:w0', kind: 'worker', label: 'Worker 0', status: 'running', projectId: 'p0', ticketId: 't0', sessionId: 'w0' },
+      ...Array.from({ length: 5 }, (_, index) => ({
+        id: `worker:w${index}`,
+        kind: 'worker',
+        label: `Worker ${index}`,
+        status: index < 2 ? 'running' : 'queued',
+        projectId: 'p0',
+        ticketId: 't0',
+        sessionId: index < 2 ? `w${index}` : null,
+      })),
     ]
 
-    expect(taskGridColumns(42)).toBe(5)
+    const collapsed = layoutGraph({ nodes, edges: [], groups: [] })
+    expect(collapsed.containers).toHaveLength(0)
 
-    const laid = layoutGraph({ nodes, edges: [], groups: [] })
-    expect(laid).toHaveLength(nodes.length)
+    const taskStacks = collapsed.nodes.filter(node => node.kind === 'stack' && node.stackTarget === 'task')
+    const sessionStacks = collapsed.nodes.filter(node => node.kind === 'stack' && node.stackTarget === 'session')
+    expect(taskStacks).toHaveLength(4)
+    expect(sessionStacks).toHaveLength(1)
+    expect(sessionStacks[0]!.stackCount).toBe(3)
 
-    for (let i = 0; i < laid.length; i++) {
-      for (let j = i + 1; j < laid.length; j++)
-        expect(overlaps(laid[i]!, laid[j]!)).toBe(false)
+    for (let i = 0; i < collapsed.nodes.length; i++) {
+      for (let j = i + 1; j < collapsed.nodes.length; j++)
+        expect(overlaps(collapsed.nodes[i]!, collapsed.nodes[j]!)).toBe(false)
     }
 
-    const bounds = graphBounds(laid)
-    expect(bounds.height).toBeLessThan(1800)
-    expect(bounds.width).toBeGreaterThan(AGENT_GRAPH.width)
+    const bounds = graphBounds(collapsed.nodes, collapsed.containers)
+    expect(bounds.height).toBeLessThan(1700)
 
-    const task0 = laid.find(node => node.id === 'ticket:t0')!
-    const worker0 = laid.find(node => node.id === 'worker:w0')!
-    expect(worker0.x).toBeGreaterThan(task0.x)
-    expect(worker0.y).toBe(task0.y)
+    const expanded = layoutGraph({ nodes, edges: [], groups: [] }, new Set(['project:p0', 'ticket:t0']))
+    expect(expanded.containers.some(c => c.stackKey === 'project:p0' && c.kind === 'task')).toBe(true)
+    expect(expanded.containers.some(c => c.stackKey === 'ticket:t0' && c.kind === 'session')).toBe(true)
+    expect(expanded.edges.filter(edge => edge.source === 'project:p0')).toEqual([
+      { source: 'project:p0', target: 'container:project:p0', kind: 'flow' },
+    ])
+    expect(expanded.edges.filter(edge => edge.source === 'ticket:t0')).toEqual([
+      { source: 'ticket:t0', target: 'container:ticket:t0', kind: 'flow' },
+    ])
   })
 
-  it('keeps single column for 5 or fewer tasks', () => {
+  it('does not create stack nodes when tasks and sessions are within threshold', () => {
     const nodes: GetApiSupermeshNodeResponse = [
       { id: 'orchestrator', kind: 'orchestrator', label: 'main-1', status: 'idle', projectId: null, ticketId: null, sessionId: 'main-1' },
       { id: 'project:p0', kind: 'project', label: 'proj-0', status: 'idle', projectId: 'p0', ticketId: null, sessionId: null },
-      ...Array.from({ length: 4 }, (_, index) => ({
+      ...Array.from({ length: 3 }, (_, index) => ({
         id: `ticket:t${index}`,
         kind: 'ticket',
         label: `Task ${index}`,
@@ -69,11 +85,22 @@ describe('graph-layout', () => {
         ticketId: `t${index}`,
         sessionId: null,
       })),
+      ...Array.from({ length: 3 }, (_, index) => ({
+        id: `worker:w${index}`,
+        kind: 'worker',
+        label: `Worker ${index}`,
+        status: 'running',
+        projectId: 'p0',
+        ticketId: 't0',
+        sessionId: `w${index}`,
+      })),
     ]
 
     const laid = layoutGraph({ nodes, edges: [], groups: [] })
-    const taskXs = new Set(laid.filter(node => node.kind === 'task').map(node => node.x))
-    expect(taskXs.size).toBe(1)
+    expect(laid.nodes.filter(node => node.kind === 'stack')).toHaveLength(0)
+    expect(laid.containers).toHaveLength(0)
+    expect(laid.nodes.filter(node => node.kind === 'task')).toHaveLength(3)
+    expect(laid.nodes.filter(node => node.kind === 'session')).toHaveLength(3)
   })
 
   it('zoomViewportAt preserves world coordinates under the pointer and clamps zoom', () => {

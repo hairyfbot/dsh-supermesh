@@ -1,7 +1,7 @@
 import type { } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { ReactNode } from 'react'
-import type { GraphGroup } from '@/client/pages/overview/components/graph-layout'
+import type { GraphContainer, GraphGroup } from '@/client/pages/overview/components/graph-layout'
 import type { AgentGraphEdge, GraphNode } from '@/client/types'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useEffect, useRef } from 'react'
@@ -14,15 +14,27 @@ import { GraphEdgePath } from '@/client/pages/overview/components/graph-edge-pat
 import { graphBounds, graphViewport, zoomViewportAt } from '@/client/pages/overview/components/graph-layout'
 import { GraphNodeCard } from '@/client/pages/overview/components/graph-node-card'
 
-export function GraphCanvas({ nodes, edges, groups }: { nodes: readonly GraphNode[], edges: readonly AgentGraphEdge[], groups: readonly GraphGroup[] }): ReactNode {
+export function GraphCanvas({
+  nodes,
+  edges,
+  groups,
+  containers = [],
+  onToggleExpand,
+}: {
+  nodes: readonly GraphNode[]
+  edges: readonly AgentGraphEdge[]
+  groups: readonly GraphGroup[]
+  containers?: readonly GraphContainer[]
+  onToggleExpand?: (stackKey: string) => void
+}): ReactNode {
   const { t } = useTranslation()
   const ctx = useDshContext()
   const { zoomGraph, setGraphView, panGraph, resetGraph, setGraphFullscreen, selectAgent, openTicket } = useActions()
   const { zoom, x, y, selectedId, fullscreen } = useStore(state => state.graph)
   const svgRef = useRef<SVGSVGElement | null>(null)
   const drag = useRef<{ id: number, x: number, y: number } | null>(null)
-  const bounds = graphBounds(nodes)
-  const { width, height, left, top } = graphViewport(nodes, { zoom, x, y })
+  const bounds = graphBounds(nodes, containers)
+  const { width, height, left, top } = graphViewport(nodes, { zoom, x, y }, containers)
   const latest = useRef({ bounds, zoom, x, y })
   latest.current = { bounds, zoom, x, y }
 
@@ -64,7 +76,7 @@ export function GraphCanvas({ nodes, edges, groups }: { nodes: readonly GraphNod
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [fullscreen, setGraphFullscreen])
 
-  const selected = nodes.find(node => node.id === selectedId)
+  const selected = nodes.find(node => node.id === selectedId && node.kind !== 'stack')
   const boxes = groups.flatMap((group, index) => {
     const members = nodes.filter(node => group.nodeIds.includes(node.id))
     if (!members.length)
@@ -149,8 +161,59 @@ export function GraphCanvas({ nodes, edges, groups }: { nodes: readonly GraphNod
               </text>
             </g>
           ))}
-          {edges.map(edge => <GraphEdgePath key={`${edge.source}-${edge.target}-${edge.kind}`} edge={edge} nodes={nodes} selectedId={selectedId} />)}
-          {nodes.map(node => <foreignObject key={node.id} x={node.x} y={node.y} width={AGENT_GRAPH.nodeWidth} height={AGENT_GRAPH.nodeHeight}><GraphNodeCard node={node} selected={selectedId === node.id} onSelect={() => selectAgent(node.id)} /></foreignObject>)}
+          {containers.map(container => (
+            <g key={container.id}>
+              <rect
+                x={container.x}
+                y={container.y}
+                width={container.width}
+                height={container.height}
+                rx={16}
+                fill="var(--dsw-alias-bg-layer-1)"
+                fillOpacity={0.72}
+                stroke="var(--dsw-alias-border-l2)"
+                strokeWidth={1.2}
+                strokeDasharray="5 4"
+              />
+              <foreignObject x={container.x + 14} y={container.y + 6} width={container.width - 28} height={26}>
+                <div className="flex h-full items-center justify-between gap-2 text-[11px] text-(--dsw-alias-label-secondary)">
+                  <span className="truncate font-medium">
+                    {t(container.kind === 'task' ? 'graphExpandedTasks' : 'graphExpandedSessions', { count: container.count })}
+                  </span>
+                  {onToggleExpand && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleExpand(container.stackKey)}
+                      className="shrink-0 cursor-pointer rounded-md border border-(--dsw-alias-border-l2) bg-(--dsw-alias-bg-layer-1) px-2 py-0.5 text-[11px] text-(--dsw-alias-label-secondary) transition-colors hover:border-(--dsw-alias-border-l1) hover:text-(--dsw-alias-label-primary)"
+                    >
+                      {t('graphCollapse')}
+                    </button>
+                  )}
+                </div>
+              </foreignObject>
+            </g>
+          ))}
+          {edges.map(edge => <GraphEdgePath key={`${edge.source}-${edge.target}-${edge.kind}`} edge={edge} nodes={nodes} containers={containers} selectedId={selectedId} />)}
+          {nodes.map(node => (
+            <foreignObject
+              key={node.id}
+              x={node.x}
+              y={node.y}
+              width={AGENT_GRAPH.nodeWidth}
+              height={node.kind === 'stack' ? AGENT_GRAPH.nodeHeight + 12 : AGENT_GRAPH.nodeHeight}
+            >
+              <GraphNodeCard
+                node={node}
+                selected={selectedId === node.id}
+                onSelect={() => {
+                  if (node.kind === 'stack' && node.stackKey && onToggleExpand)
+                    onToggleExpand(node.stackKey)
+                  else
+                    selectAgent(node.id)
+                }}
+              />
+            </foreignObject>
+          ))}
         </svg>
         <div className="absolute top-3 right-3 flex items-center gap-1 rounded-xl border border-(--dsw-alias-border-l3) bg-(--dsw-alias-bg-layer-1) p-1 shadow-sm">
           <Button size="sm" variant="ghost" title={t('graphZoomOut')} aria-label={t('graphZoomOut')} disabled={zoom <= AGENT_GRAPH.zoomMin} onClick={() => zoomGraph(-0.2)} icon={<ZoomOutIcon width={16} height={16} />} />
