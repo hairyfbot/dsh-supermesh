@@ -114,7 +114,13 @@ export function Setting(): ReactNode {
   const dirty = { general: generalDirty, projects: false, agents: false, execution: executionDirty, delivery: deliveryDirty }
 
   let content: ReactNode
-  if (setting.error) {
+  if (activeSection === 'projects') {
+    content = <Projects onNotice={setNotice} />
+  }
+  else if (activeSection === 'agents') {
+    content = <Agents />
+  }
+  else if (setting.error) {
     content = <p role="alert" className="m-0 text-xs leading-5 text-(--dsw-alias-state-error-primary)">{setting.error.message || '设置加载失败'}</p>
   }
   else if (!draft || !baseline) {
@@ -124,8 +130,6 @@ export function Setting(): ReactNode {
     content = (
       <Switch value={activeSection}>
         <Case cond="general"><General value={draft} baseline={baseline} pending={saveSetting.isPending} failed={failed === 'general'} onChange={change} onDiscard={() => discard('general')} onSave={patch => save(patch, 'general')} /></Case>
-        <Case cond="projects"><Projects onNotice={setNotice} /></Case>
-        <Case cond="agents"><Agents /></Case>
         <Case cond="execution"><Runtime key="execution" section="execution" value={draft} baseline={baseline} pending={saveSetting.isPending} failed={failed === 'execution'} onChange={change} onDiscard={() => discard('execution')} onSave={patch => save(patch, 'execution')} /></Case>
         <Case cond="delivery"><Runtime key="delivery" section="delivery" value={draft} baseline={baseline} pending={saveSetting.isPending} failed={failed === 'delivery'} onChange={change} onDiscard={() => discard('delivery')} onSave={patch => save(patch, 'delivery')} /></Case>
       </Switch>

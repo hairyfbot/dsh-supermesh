@@ -1,3 +1,4 @@
+import type { TicketFilters } from '@/client/pages/ticket/model'
 import type { Filters } from '@/client/pages/trigger/model'
 import type { RuntimeSettings, Section } from '@/client/store/setting'
 import type { OverviewChannelKind, OverviewView } from '@/client/types'
@@ -16,6 +17,7 @@ export const store = defineStore({
       channel: { selected: null as OverviewChannelKind | null },
       overview: { view: 'recent' as OverviewView },
       setting: { section: 'general' as Section, saved, draft: { ...saved }, notice: null as 'saved' | 'reset' | null, invalid: false },
+      ticket: { openFilter: null as 'channel' | 'projectId' | 'status' | null, filters: { query: '', channel: 'all', projectId: 'all', status: 'all', hasPrOnly: false } as TicketFilters },
       trigger: { selectedId: null as string | null, openFilter: null as 'channel' | 'kind' | 'status' | null, filters: { query: '', channel: 'all', status: 'all', kind: 'all', mentionedOnly: false } as Filters },
       graph: { zoom: 1, x: 0, y: 0, selectedId: null as string | null },
     })
@@ -37,6 +39,7 @@ export const store = defineStore({
     },
     go: (draft, page: Page) => {
       draft.navigation.page = page
+      draft.ticket.openFilter = null
       draft.trigger.openFilter = null
       if (page !== 'ticket/detail')
         draft.navigation.ticketId = null
@@ -60,6 +63,17 @@ export const store = defineStore({
       draft.navigation.ticketId = null
       draft.channel.selected = null
       draft.navigation.page = 'trigger/detail'
+    },
+    setTicketFilterMenu: (draft, filter: 'channel' | 'projectId' | 'status' | null) => {
+      draft.ticket.openFilter = filter
+    },
+    setTicketFilters: (draft, filters: Partial<TicketFilters>) => {
+      Object.assign(draft.ticket.filters, filters)
+      draft.ticket.openFilter = null
+    },
+    resetTicketFilters: (draft) => {
+      draft.ticket.openFilter = null
+      draft.ticket.filters = { query: '', channel: 'all', projectId: 'all', status: 'all', hasPrOnly: false }
     },
     setTriggerFilterMenu: (draft, filter: 'channel' | 'kind' | 'status' | null) => {
       draft.trigger.openFilter = filter
