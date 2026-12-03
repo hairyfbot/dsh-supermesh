@@ -10,7 +10,7 @@
 [![JSDocs][jsdocs-src]][jsdocs-href]
 [![License][license-src]][license-href]
 
-受 DSH Superagent 启发的长期多仓库代理编排插件。以三/四层架构协作，让 GitHub / GitLab / 以及更多渠道变成多代理协同交付的自动化流水线。
+受 DSH Superagent 启发的长期多仓库代理编排插件。以多层架构协作，让 GitHub / GitLab / 以及更多渠道变成多代理协同交付的自动化流水线。
 
 <p align="center">
   <samp><a href="./README.en.md">English</a> · <strong>中文</strong></samp>
