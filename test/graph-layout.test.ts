@@ -11,7 +11,7 @@ function overlaps(a: { x: number, y: number }, b: { x: number, y: number }): boo
 }
 
 describe('graph-layout', () => {
-  it('stacks overflow tasks and sessions by default and expands into containers on demand', () => {
+  it('attaches worker sessions to parent task nodes, stacks overflow tasks, and expands into containers', () => {
     const nodes: GetApiSupermeshNodeResponse = [
       { id: 'channel', kind: 'channel', label: 'GitHub', status: 'configured', projectId: null, ticketId: null, sessionId: null },
       { id: 'orchestrator', kind: 'orchestrator', label: 'main-1', status: 'running', projectId: null, ticketId: null, sessionId: 'main-1' },
@@ -46,12 +46,15 @@ describe('graph-layout', () => {
 
     const collapsed = layoutGraph({ nodes, edges: [], groups: [] })
     expect(collapsed.containers).toHaveLength(0)
+    expect(collapsed.nodes.filter(node => node.kind === 'session')).toHaveLength(0)
+
+    const task0 = collapsed.nodes.find(node => node.id === 'ticket:t0')!
+    expect(task0.sessions).toHaveLength(5)
+    expect(task0.sessions![0]!.status).toBe('running')
+    expect(task0.sessions![4]!.waiting).toBe(true)
 
     const taskStacks = collapsed.nodes.filter(node => node.kind === 'stack' && node.stackTarget === 'task')
-    const sessionStacks = collapsed.nodes.filter(node => node.kind === 'stack' && node.stackTarget === 'session')
     expect(taskStacks).toHaveLength(4)
-    expect(sessionStacks).toHaveLength(1)
-    expect(sessionStacks[0]!.stackCount).toBe(3)
 
     for (let i = 0; i < collapsed.nodes.length; i++) {
       for (let j = i + 1; j < collapsed.nodes.length; j++)
@@ -59,20 +62,16 @@ describe('graph-layout', () => {
     }
 
     const bounds = graphBounds(collapsed.nodes, collapsed.containers)
-    expect(bounds.height).toBeLessThan(1700)
+    expect(bounds.height).toBeLessThan(1500)
 
-    const expanded = layoutGraph({ nodes, edges: [], groups: [] }, new Set(['project:p0', 'ticket:t0']))
+    const expanded = layoutGraph({ nodes, edges: [], groups: [] }, new Set(['project:p0']))
     expect(expanded.containers.some(c => c.stackKey === 'project:p0' && c.kind === 'task')).toBe(true)
-    expect(expanded.containers.some(c => c.stackKey === 'ticket:t0' && c.kind === 'session')).toBe(true)
     expect(expanded.edges.filter(edge => edge.source === 'project:p0')).toEqual([
       { source: 'project:p0', target: 'container:project:p0', kind: 'flow' },
     ])
-    expect(expanded.edges.filter(edge => edge.source === 'ticket:t0')).toEqual([
-      { source: 'ticket:t0', target: 'container:ticket:t0', kind: 'flow' },
-    ])
   })
 
-  it('does not create stack nodes when tasks and sessions are within threshold', () => {
+  it('does not create stack nodes when tasks per project are within threshold', () => {
     const nodes: GetApiSupermeshNodeResponse = [
       { id: 'orchestrator', kind: 'orchestrator', label: 'main-1', status: 'idle', projectId: null, ticketId: null, sessionId: 'main-1' },
       { id: 'project:p0', kind: 'project', label: 'proj-0', status: 'idle', projectId: 'p0', ticketId: null, sessionId: null },
@@ -85,22 +84,15 @@ describe('graph-layout', () => {
         ticketId: `t${index}`,
         sessionId: null,
       })),
-      ...Array.from({ length: 3 }, (_, index) => ({
-        id: `worker:w${index}`,
-        kind: 'worker',
-        label: `Worker ${index}`,
-        status: 'running',
-        projectId: 'p0',
-        ticketId: 't0',
-        sessionId: `w${index}`,
-      })),
+      { id: 'worker:w0', kind: 'worker', label: 'Worker 0', status: 'running', projectId: 'p0', ticketId: 't0', sessionId: 'w0' },
     ]
 
     const laid = layoutGraph({ nodes, edges: [], groups: [] })
     expect(laid.nodes.filter(node => node.kind === 'stack')).toHaveLength(0)
+    expect(laid.nodes.filter(node => node.kind === 'session')).toHaveLength(0)
     expect(laid.containers).toHaveLength(0)
     expect(laid.nodes.filter(node => node.kind === 'task')).toHaveLength(3)
-    expect(laid.nodes.filter(node => node.kind === 'session')).toHaveLength(3)
+    expect(laid.nodes.find(node => node.id === 'ticket:t0')?.sessions).toHaveLength(1)
   })
 
   it('zoomViewportAt preserves world coordinates under the pointer and clamps zoom', () => {

@@ -1,6 +1,6 @@
 import type { } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { GetApiSupermeshEdgeResponse, GetApiSupermeshGroupResponse, GetApiSupermeshNodeResponse } from '@/client/apis/index.type'
-import type { AgentGraphEdge, AgentGraphNode, GraphNode } from '@/client/types'
+import type { AgentGraphEdge, AgentGraphNode, GraphNode, GraphWorkerSession } from '@/client/types'
 import { AGENT_GRAPH } from '@/client/config/constants'
 
 export type GraphGroup = GetApiSupermeshGroupResponse[number]
@@ -28,7 +28,6 @@ export interface GraphLayoutResult {
 const ROOT_X = 36
 const PROJECT_X = 288
 const TASK_X = 560
-const WORKER_X = 832
 const ROW_STEP = AGENT_GRAPH.nodeHeight + 24
 const PROJECT_GAP = 40
 const TOP_PAD = 44
@@ -41,8 +40,6 @@ const GRID_GAP_Y = 16
 
 const TASK_COLLAPSE_THRESHOLD = 3
 const TASK_VISIBLE_COUNT = 2
-const WORKER_COLLAPSE_THRESHOLD = 3
-const WORKER_VISIBLE_COUNT = 2
 
 function ticketRank(status: string): number {
   if (status === 'running')
@@ -66,7 +63,11 @@ function workerRank(status: string): number {
   return 2
 }
 
-function toGraphNode(node: GetApiSupermeshNodeResponse[number], pos: { x: number, y: number }): GraphNode {
+function toGraphNode(
+  node: GetApiSupermeshNodeResponse[number],
+  pos: { x: number, y: number },
+  sessions?: GraphWorkerSession[],
+): GraphNode {
   return {
     id: node.id,
     kind: node.kind === 'project' ? 'route' : node.kind === 'ticket' ? 'task' : node.kind === 'worker' ? 'session' : node.kind === 'channel' ? 'channel' : 'orchestrator',
@@ -76,6 +77,7 @@ function toGraphNode(node: GetApiSupermeshNodeResponse[number], pos: { x: number
     sessionId: node.sessionId,
     status: node.status,
     waiting: node.kind === 'worker' && node.status === 'queued',
+    sessions,
     x: pos.x,
     y: pos.y,
   }
@@ -95,75 +97,17 @@ export function layoutGraph(
     placedIds.add(node.id)
   }
 
-  const workersOf = (ticketId: string | null) =>
+  const sessionsOf = (ticketId: string | null): GraphWorkerSession[] =>
     nodes
       .filter(node => node.kind === 'worker' && node.ticketId === ticketId)
       .sort((a, b) => workerRank(a.status) - workerRank(b.status))
-
-  const placeWorkerGroup = (ticketId: string, ticketNodeId: string, startX: number, startY: number): number => {
-    const workers = workersOf(ticketId)
-    if (!workers.length)
-      return AGENT_GRAPH.nodeHeight
-
-    if (workers.length > WORKER_COLLAPSE_THRESHOLD && expanded.has(ticketNodeId)) {
-      const cols = Math.min(2, workers.length)
-      const rows = Math.ceil(workers.length / cols)
-      const boxW = CONTAINER_PAD_X * 2 + cols * AGENT_GRAPH.nodeWidth + (cols - 1) * GRID_GAP_X
-      const boxH = CONTAINER_HEADER + rows * AGENT_GRAPH.nodeHeight + (rows - 1) * GRID_GAP_Y + CONTAINER_PAD_BOTTOM
-      const containerId = `container:${ticketNodeId}`
-      containers.push({
-        id: containerId,
-        sourceId: ticketNodeId,
-        stackKey: ticketNodeId,
-        kind: 'session',
-        count: workers.length,
-        x: startX,
-        y: startY,
-        width: boxW,
-        height: boxH,
-      })
-      for (const [index, worker] of workers.entries()) {
-        const col = index % cols
-        const row = Math.floor(index / cols)
-        addNode(toGraphNode(worker, {
-          x: startX + CONTAINER_PAD_X + col * (AGENT_GRAPH.nodeWidth + GRID_GAP_X),
-          y: startY + CONTAINER_HEADER + row * (AGENT_GRAPH.nodeHeight + GRID_GAP_Y),
-        }))
-      }
-      layoutEdges.push({ source: ticketNodeId, target: containerId, kind: 'flow' })
-      return boxH
-    }
-
-    if (workers.length > WORKER_COLLAPSE_THRESHOLD) {
-      const visible = workers.slice(0, WORKER_VISIBLE_COUNT)
-      const hiddenCount = workers.length - visible.length
-      for (const [index, worker] of visible.entries()) {
-        addNode(toGraphNode(worker, { x: startX, y: startY + index * ROW_STEP }))
-        layoutEdges.push({ source: ticketNodeId, target: worker.id, kind: 'flow' })
-      }
-      const stackId = `stack:${ticketNodeId}`
-      addNode({
-        id: stackId,
-        kind: 'stack',
-        label: 'graphStackSessions',
-        status: 'idle',
-        sessionId: null,
-        stackKey: ticketNodeId,
-        stackTarget: 'session',
-        stackCount: hiddenCount,
-        x: startX,
-        y: startY + visible.length * ROW_STEP,
-      })
-      layoutEdges.push({ source: ticketNodeId, target: stackId, kind: 'flow' })
-      return (visible.length + 1) * ROW_STEP - (ROW_STEP - AGENT_GRAPH.nodeHeight)
-    }
-
-    for (const [index, worker] of workers.entries()) {
-      addNode(toGraphNode(worker, { x: startX, y: startY + index * ROW_STEP }))
-      layoutEdges.push({ source: ticketNodeId, target: worker.id, kind: 'flow' })
-    }
-    return workers.length * ROW_STEP - (ROW_STEP - AGENT_GRAPH.nodeHeight)
-  }
+      .map(worker => ({
+        id: worker.id,
+        label: worker.label ?? undefined,
+        status: worker.status,
+        sessionId: worker.sessionId,
+        waiting: worker.status === 'queued',
+      }))
 
   const membership = (id: string) => groups.filter(group => group.nodeIds.includes(id)).map(group => group.id).sort().join('|')
   const projects = nodes.filter(node => node.kind === 'project').sort((a, b) => membership(a.id).localeCompare(membership(b.id)))
@@ -173,8 +117,8 @@ export function layoutGraph(
 
   const sortTickets = (list: typeof tickets) =>
     [...list].sort((a, b) => {
-      const aw = workersOf(a.ticketId).length > 0 ? 0 : 1
-      const bw = workersOf(b.ticketId).length > 0 ? 0 : 1
+      const aw = sessionsOf(a.ticketId).length > 0 ? 0 : 1
+      const bw = sessionsOf(b.ticketId).length > 0 ? 0 : 1
       if (aw !== bw)
         return aw - bw
       return ticketRank(a.status) - ticketRank(b.status)
@@ -186,44 +130,27 @@ export function layoutGraph(
     let blockHeight: number = AGENT_GRAPH.nodeHeight
 
     if (projectTickets.length > TASK_COLLAPSE_THRESHOLD && expanded.has(project.id)) {
-      const withWorkers = projectTickets.filter(ticket => workersOf(ticket.ticketId).length > 0)
-      const plain = projectTickets.filter(ticket => workersOf(ticket.ticketId).length === 0)
-      const cols = Math.min(3, Math.max(2, Math.ceil(Math.sqrt(plain.length))))
+      const cols = Math.min(3, Math.max(2, Math.ceil(Math.sqrt(projectTickets.length))))
       const innerStartX = TASK_X + CONTAINER_PAD_X
-      let innerY = blockTop + CONTAINER_HEADER
+      const innerStartY = blockTop + CONTAINER_HEADER
 
-      let maxRight = innerStartX + (plain.length ? Math.min(cols, plain.length) : 1) * AGENT_GRAPH.nodeWidth + (plain.length ? (Math.min(cols, plain.length) - 1) * GRID_GAP_X : 0)
-
-      for (const ticket of withWorkers) {
-        addNode(toGraphNode(ticket, { x: innerStartX, y: innerY }))
-        const workerStartX = innerStartX + AGENT_GRAPH.nodeWidth + 72
-        const usedH = placeWorkerGroup(ticket.ticketId ?? '', ticket.id, workerStartX, innerY)
-        const workerContainers = containers.filter(c => c.sourceId === ticket.id)
-        const workerRight = workerContainers.length
-          ? Math.max(...workerContainers.map(c => c.x + c.width))
-          : workerStartX + AGENT_GRAPH.nodeWidth
-        maxRight = Math.max(maxRight, workerRight)
-        innerY += Math.max(AGENT_GRAPH.nodeHeight, usedH) + GRID_GAP_Y
-      }
-
-      if (plain.length) {
-        for (const [index, ticket] of plain.entries()) {
-          const col = index % cols
-          const row = Math.floor(index / cols)
-          addNode(toGraphNode(ticket, {
+      for (const [index, ticket] of projectTickets.entries()) {
+        const col = index % cols
+        const row = Math.floor(index / cols)
+        addNode(toGraphNode(
+          ticket,
+          {
             x: innerStartX + col * (AGENT_GRAPH.nodeWidth + GRID_GAP_X),
-            y: innerY + row * (AGENT_GRAPH.nodeHeight + GRID_GAP_Y),
-          }))
-        }
-        const rows = Math.ceil(plain.length / cols)
-        innerY += rows * AGENT_GRAPH.nodeHeight + (rows - 1) * GRID_GAP_Y
-      }
-      else if (withWorkers.length) {
-        innerY -= GRID_GAP_Y
+            y: innerStartY + row * (AGENT_GRAPH.nodeHeight + GRID_GAP_Y),
+          },
+          sessionsOf(ticket.ticketId),
+        ))
       }
 
-      const boxW = maxRight - TASK_X + CONTAINER_PAD_X
-      const boxH = innerY - blockTop + CONTAINER_PAD_BOTTOM
+      const usedCols = Math.min(cols, projectTickets.length)
+      const rows = Math.ceil(projectTickets.length / cols)
+      const boxW = CONTAINER_PAD_X * 2 + usedCols * AGENT_GRAPH.nodeWidth + (usedCols - 1) * GRID_GAP_X
+      const boxH = CONTAINER_HEADER + rows * AGENT_GRAPH.nodeHeight + (rows - 1) * GRID_GAP_Y + CONTAINER_PAD_BOTTOM
       const containerId = `container:${project.id}`
       containers.push({
         id: containerId,
@@ -244,10 +171,9 @@ export function layoutGraph(
       const hiddenCount = projectTickets.length - visible.length
       let y = blockTop
       for (const ticket of visible) {
-        addNode(toGraphNode(ticket, { x: TASK_X, y }))
+        addNode(toGraphNode(ticket, { x: TASK_X, y }, sessionsOf(ticket.ticketId)))
         layoutEdges.push({ source: project.id, target: ticket.id, kind: 'flow' })
-        const usedH = placeWorkerGroup(ticket.ticketId ?? '', ticket.id, WORKER_X, y)
-        y += Math.max(AGENT_GRAPH.nodeHeight, usedH) + (ROW_STEP - AGENT_GRAPH.nodeHeight)
+        y += ROW_STEP
       }
       const stackId = `stack:${project.id}`
       addNode({
@@ -268,10 +194,9 @@ export function layoutGraph(
     else if (projectTickets.length > 0) {
       let y = blockTop
       for (const ticket of projectTickets) {
-        addNode(toGraphNode(ticket, { x: TASK_X, y }))
+        addNode(toGraphNode(ticket, { x: TASK_X, y }, sessionsOf(ticket.ticketId)))
         layoutEdges.push({ source: project.id, target: ticket.id, kind: 'flow' })
-        const usedH = placeWorkerGroup(ticket.ticketId ?? '', ticket.id, WORKER_X, y)
-        y += Math.max(AGENT_GRAPH.nodeHeight, usedH) + (ROW_STEP - AGENT_GRAPH.nodeHeight)
+        y += ROW_STEP
       }
       blockHeight = y - (ROW_STEP - AGENT_GRAPH.nodeHeight) - blockTop
     }
@@ -288,9 +213,8 @@ export function layoutGraph(
       continue
     if (projects.some(p => p.projectId === ticket.projectId))
       continue
-    addNode(toGraphNode(ticket, { x: TASK_X, y: currentY }))
-    const usedH = placeWorkerGroup(ticket.ticketId ?? '', ticket.id, WORKER_X, currentY)
-    currentY += Math.max(AGENT_GRAPH.nodeHeight, usedH) + (ROW_STEP - AGENT_GRAPH.nodeHeight)
+    addNode(toGraphNode(ticket, { x: TASK_X, y: currentY }, sessionsOf(ticket.ticketId)))
+    currentY += ROW_STEP
   }
 
   for (const node of nodes) {

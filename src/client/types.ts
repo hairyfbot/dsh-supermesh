@@ -15,6 +15,14 @@ export interface OverviewTaskSegment {
   color: string
 }
 
+export interface GraphWorkerSession {
+  id: string
+  label?: string
+  status: string
+  sessionId: string | null
+  waiting?: boolean
+}
+
 export interface AgentGraphNode {
   id: string
   kind: 'channel' | 'orchestrator' | 'route' | 'task' | 'session' | 'stack'
@@ -28,6 +36,7 @@ export interface AgentGraphNode {
   stackKey?: string
   stackTarget?: 'task' | 'session'
   stackCount?: number
+  sessions?: GraphWorkerSession[]
 }
 
 export type GraphNode = Omit<AgentGraphNode, 'label'> & { label: DshSupermeshKey, status: string, sessionId: string | null }

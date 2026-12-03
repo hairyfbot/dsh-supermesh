@@ -43,6 +43,26 @@ dsh plugin --profile <name> add github:omdsh-dev/dsh-supermesh
 - 🖥️ **面板**：概览、任务、触发、渠道、设置五个分区，可一键进入主编排。
 - 🗄️ **本地存储**：SQLite + Kysely，迁移由 Prisma schema 生成。
 
+## 🖼️ 界面预览
+
+### 概览与代理编排层级
+
+![概览页](docs/screenshots/overview.png)
+
+![代理编排层级](docs/screenshots/overview-hierarchy.png)
+
+![代理编排层级全屏](docs/screenshots/overview-hierarchy-fullscreen.png)
+
+### 任务、触发、渠道与设置
+
+| 任务列表 | 触发话题 |
+| --- | --- |
+| ![任务列表](docs/screenshots/tickets.png) | ![触发话题](docs/screenshots/triggers.png) |
+
+| 渠道配置 | 设置 |
+| --- | --- |
+| ![渠道配置](docs/screenshots/channels.png) | ![设置](docs/screenshots/settings.png) |
+
 ## 🚀 快速开始
 
 1. 打开 **Supermesh → 设置 → 通用设置**，填写全渠道共用的管理员登录名白名单。只有名单中的人类账号可以发起新任务，空名单不接受首次派工。

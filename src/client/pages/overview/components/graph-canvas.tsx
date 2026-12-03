@@ -5,7 +5,7 @@ import type { GraphContainer, GraphGroup } from '@/client/pages/overview/compone
 import type { AgentGraphEdge, GraphNode } from '@/client/types'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useEffect, useRef } from 'react'
-import { AgentIcon, FitViewIcon, MaximizeIcon, MinimizeIcon, ZoomInIcon, ZoomOutIcon } from '@/client/components/icons'
+import { AgentIcon, ChannelsIcon, FitViewIcon, MaximizeIcon, MinimizeIcon, SupermeshIcon, TasksIcon, ZoomInIcon, ZoomOutIcon } from '@/client/components/icons'
 import { AGENT_GRAPH, AGENT_GRAPH_EDGE_COLORS } from '@/client/config/constants'
 import { useDshContext } from '@/client/hooks/use-dsh-context'
 import { useActions, useStore } from '@/client/hooks/use-store'
@@ -243,26 +243,61 @@ export function GraphCanvas({
         </span>
       </div>
       {selected && (
-        <div className="flex flex-wrap items-center gap-3 border-t border-(--dsw-alias-border-l3) px-5 py-3 text-xs">
-          <AgentIcon width={16} height={16} />
-          <span>
-            {t(selected.label)}
-            {selected.subtitle ? ` · ${selected.subtitle}` : ''}
-          </span>
-          <span className="text-(--dsw-alias-label-tertiary)">{t(selected.status === 'not_created' ? 'graphNotCreated' : selected.status === 'queued' ? 'graphQueued' : selected.status === 'running' ? 'graphRunning' : selected.status === 'background' ? 'graphBackground' : selected.status === 'done' ? 'graphDone' : selected.status === 'cancelled' ? 'graphCancelled' : selected.status === 'idle' ? 'ticketStatusIdle' : selected.status === 'review' ? 'overviewStatusReview' : selected.status === 'completed' ? 'graphDone' : selected.status === 'paused' ? 'ticketStatusPaused' : selected.status === 'error' ? 'overviewStatusIntervention' : 'graphIdle')}</span>
-          {selected.sessionId && <Button size="sm" variant="outline" onClick={() => ctx.uiWorkspace.openSession(selected.sessionId as SessionId)}>{t('overviewOpenSession')}</Button>}
-          {selected.taskId && (
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                if (selected.taskId)
-                  openTicket(selected.taskId)
-              }}
-              className="ml-auto"
-            >
-              {t('overviewOpenDetails')}
-            </Button>
+        <div className="border-t border-(--dsw-alias-border-l3) px-5 py-3 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            {selected.kind === 'channel'
+              ? <ChannelsIcon width={16} height={16} className="shrink-0 text-(--dsw-alias-label-secondary)" />
+              : selected.kind === 'task'
+                ? <TasksIcon width={16} height={16} className="shrink-0 text-(--dsw-alias-label-secondary)" />
+                : selected.kind === 'session'
+                  ? <AgentIcon width={16} height={16} className="shrink-0 text-(--dsw-alias-label-secondary)" />
+                  : <SupermeshIcon width={16} height={16} className="shrink-0 text-(--dsw-alias-label-secondary)" />}
+            <span className="font-medium text-(--dsw-alias-label-primary)">
+              {t(selected.label)}
+              {selected.subtitle ? ` · ${selected.subtitle}` : ''}
+            </span>
+            <span className="text-(--dsw-alias-label-tertiary)">{t(selected.status === 'not_created' ? 'graphNotCreated' : selected.status === 'queued' ? 'graphQueued' : selected.status === 'running' ? 'graphRunning' : selected.status === 'background' ? 'graphBackground' : selected.status === 'done' ? 'graphDone' : selected.status === 'cancelled' ? 'graphCancelled' : selected.status === 'idle' ? 'ticketStatusIdle' : selected.status === 'review' ? 'overviewStatusReview' : selected.status === 'completed' ? 'graphDone' : selected.status === 'paused' ? 'ticketStatusPaused' : selected.status === 'error' ? 'overviewStatusIntervention' : 'graphIdle')}</span>
+            <div className="ml-auto flex items-center gap-2">
+              {selected.sessionId && <Button size="sm" variant="outline" onClick={() => ctx.uiWorkspace.openSession(selected.sessionId as SessionId)}>{t('overviewOpenSession')}</Button>}
+              {selected.taskId && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    if (selected.taskId)
+                      openTicket(selected.taskId)
+                  }}
+                >
+                  {t('overviewOpenDetails')}
+                </Button>
+              )}
+            </div>
+          </div>
+          {selected.kind === 'task' && selected.sessions && selected.sessions.length > 0 && (
+            <ul className="mt-2 ml-2 flex flex-col">
+              {selected.sessions.map((session, index) => {
+                const isLast = index === selected.sessions!.length - 1
+                return (
+                  <li key={session.id} className="relative flex flex-wrap items-center gap-2.5 py-1.5 pl-6">
+                    <span aria-hidden="true" className={`absolute top-0 left-0 w-px bg-(--dsw-alias-border-l2) ${isLast ? 'h-1/2' : 'bottom-0'}`} />
+                    <span aria-hidden="true" className="absolute top-1/2 left-0 h-px w-4 bg-(--dsw-alias-border-l2)" />
+                    <AgentIcon width={15} height={15} className="shrink-0 text-(--dsw-alias-label-secondary)" />
+                    <span className="text-(--dsw-alias-label-primary)">
+                      {t('graphSession')}
+                      {session.label ? ` · ${session.label}` : ''}
+                    </span>
+                    <span className="text-(--dsw-alias-label-tertiary)">
+                      {t(session.waiting ? 'graphWaiting' : session.status === 'running' ? 'graphRunning' : session.status === 'queued' ? 'graphQueued' : 'graphIdle')}
+                    </span>
+                    {session.sessionId && (
+                      <Button size="sm" variant="outline" className="ml-auto" onClick={() => ctx.uiWorkspace.openSession(session.sessionId as SessionId)}>
+                        {t('overviewOpenSession')}
+                      </Button>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
           )}
         </div>
       )}
