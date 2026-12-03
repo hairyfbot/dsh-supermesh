@@ -1481,6 +1481,29 @@ var Worker = class Worker extends Model {
 			startedAt: eb.fn.coalesce("startedAt", eb.val(startedAt))
 		})).where("id", "=", id).execute();
 	}
+	/**
+	* 已结束但会话还在：把记录拉回 running，让续发的一轮有人收尾。
+	* 票还在等答案或 review 意见时同样回到 running；票已终态就不再拉起。
+	*/
+	async resume(id, at) {
+		return this.db.transaction().execute(async (trx) => {
+			const worker = await trx.selectFrom("worker").selectAll().where("id", "=", id).executeTakeFirst();
+			if (!worker || worker.status !== "ended") return false;
+			await trx.updateTable("worker").set({
+				status: "running",
+				endedAt: null,
+				endedReason: null,
+				backgroundUntil: null
+			}).where("id", "=", id).where("status", "=", "ended").execute();
+			const ticket = await trx.selectFrom("ticket").selectAll().where("id", "=", worker.ticketId).executeTakeFirst();
+			if (ticket && ![
+				"done",
+				"completed",
+				"cancelled"
+			].includes(ticket.status)) await new Ticket(trx).start(ticket.id, at, at);
+			return true;
+		});
+	}
 	async end(id, endedReason, endedAt) {
 		await this.db.updateTable("worker").set({
 			status: "ended",
@@ -1821,11 +1844,11 @@ function defineService(service) {
 const defaults = {
 	models: {
 		main: null,
-		manager: null,
 		project: null,
-		worker: null,
-		supervisor: null
+		supervisor: null,
+		worker: null
 	},
+	workerPreset: null,
 	administrators: [],
 	inferred: "observe",
 	maxWorkers: 10,
@@ -1835,6 +1858,7 @@ const defaults = {
 	autoArchiveWorkers: false,
 	deliveryMaxAttempts: 3,
 	deliveryRetryCeilingSeconds: 60,
+	collectIntervalSeconds: 60,
 	updatedAt: ""
 };
 const limits = {
@@ -1842,14 +1866,21 @@ const limits = {
 	backgroundLimitMinutes: [1, 1440],
 	autoMergeMaxLines: [1, 1e4],
 	deliveryMaxAttempts: [1, 20],
-	deliveryRetryCeilingSeconds: [2, 3600]
+	deliveryRetryCeilingSeconds: [2, 3600],
+	collectIntervalSeconds: [60, 3600]
 };
 const roles$1 = [
 	"main",
+	"project",
+	"supervisor",
+	"worker"
+];
+const legacyRoles = [
+	"main",
 	"manager",
 	"project",
-	"worker",
-	"supervisor"
+	"supervisor",
+	"worker"
 ];
 let writing$2 = Promise.resolve();
 const setting = defineService({
@@ -1857,7 +1888,8 @@ const setting = defineService({
 		const value = await storage.getItem("setting.json");
 		if (value === null) return {
 			...defaults,
-			administrators: []
+			administrators: [],
+			models: { ...defaults.models }
 		};
 		if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid_stored_settings");
 		const { updatedAt, ...patch } = value;
@@ -1865,6 +1897,7 @@ const setting = defineService({
 		return {
 			...defaults,
 			...patch,
+			workerPreset: normalizeWorkerPreset(patch.workerPreset),
 			administrators: normalizeAdministrators(patch.administrators ?? []),
 			models: normalizeModels(patch.models),
 			...updatedAt === void 0 ? {} : { updatedAt }
@@ -1874,6 +1907,7 @@ const setting = defineService({
 		if (!valid(patch)) return Promise.reject(/* @__PURE__ */ new TypeError("invalid_config"));
 		const updates = {
 			...patch,
+			...patch.workerPreset === void 0 ? {} : { workerPreset: normalizeWorkerPreset(patch.workerPreset) },
 			...patch.administrators === void 0 ? {} : { administrators: normalizeAdministrators(patch.administrators) },
 			...patch.models === void 0 ? {} : { models: normalizeModels(patch.models) }
 		};
@@ -1898,16 +1932,18 @@ function valid(value, allowEmpty = false) {
 		if (key === "administrators") return Array.isArray(entry) && entry.length <= 100 && entry.every((name) => typeof name === "string" && /^[a-z0-9][\w.-]{0,254}$/i.test(name.trim()));
 		if (key === "autoMerge" || key === "autoArchiveWorkers") return typeof entry === "boolean";
 		if (key === "inferred") return entry === "off" || entry === "observe" || entry === "auto";
-		if (key === "models") return validModels(entry);
+		if (key === "models") return validModels(entry, allowEmpty);
+		if (key === "workerPreset") return entry === null || typeof entry === "string" && entry.trim().length > 0;
 		if (!Object.hasOwn(limits, key)) return false;
 		const [min, max] = limits[key];
 		return typeof entry === "number" && Number.isInteger(entry) && entry >= min && entry <= max;
 	});
 }
-function validModels(value) {
+function validModels(value, allowLegacy = false) {
 	if (!value || typeof value !== "object" || Array.isArray(value)) return false;
 	const entries = Object.entries(value);
-	return entries.length > 0 && entries.every(([role, model]) => roles$1.includes(role) && validModel(model));
+	const accepted = allowLegacy ? legacyRoles : roles$1;
+	return entries.length > 0 && entries.every(([role, model]) => accepted.includes(role) && validModel(model));
 }
 function validModel(value) {
 	if (value === null) return true;
@@ -1918,13 +1954,18 @@ function validModel(value) {
 function normalizeModels(value) {
 	const source = value ?? {};
 	return Object.fromEntries(roles$1.map((role) => {
-		const model = source[role];
+		const model = source[role] ?? (role === "project" ? source.manager : null);
 		return [role, model ? {
 			provider: model.provider,
 			model: model.model,
 			...model.reasoningEffort ? { reasoningEffort: model.reasoningEffort } : {}
 		} : null];
 	}));
+}
+function normalizeWorkerPreset(value) {
+	if (typeof value !== "string") return null;
+	const trimmed = value.trim();
+	return trimmed.length > 0 ? trimmed : null;
 }
 function normalizeAdministrators(names) {
 	const unique = /* @__PURE__ */ new Map();
@@ -1996,10 +2037,9 @@ const roleModel = defineService({
 // src/server/routes/agent.model.patch.ts
 const roles = [
 	"main",
-	"manager",
 	"project",
-	"worker",
-	"supervisor"
+	"supervisor",
+	"worker"
 ];
 var agent_model_patch_default = defineHandler(async (event) => {
 	const body = await readBody(event);
@@ -2070,16 +2110,310 @@ async function latestTriggerStrength(threadIds, triggerId) {
 		triggerId: trigger.id
 	} : void 0;
 }
+// src/utils/repository.ts
+function parseGitRemote(value, site) {
+	const invalid = () => /* @__PURE__ */ new Error("invalid_repository_remote");
+	if (typeof value !== "string" || !value || value !== value.trim() || /[\s\\%]/.test(value)) throw invalid();
+	const scp = /^git@([^/:]+):(.+)$/.exec(value);
+	let url;
+	try {
+		url = new URL(scp ? `ssh://git@${scp[1]}/${scp[2]}` : value);
+	} catch {
+		throw invalid();
+	}
+	if (![
+		"http:",
+		"https:",
+		"ssh:"
+	].includes(url.protocol) || !url.hostname || url.password || url.search || url.hash) throw invalid();
+	if (url.protocol === "ssh:" ? url.username !== "git" || Boolean(url.port) : Boolean(url.username) || url.hostname === "github.com" && (url.protocol !== "https:" || Boolean(url.port))) throw invalid();
+	const segments = (scp ? scp[2] : value.slice(value.indexOf("://") + 3).replace(/^[^/]+\//, "")).replace(/\/$/, "").replace(/\.git$/, "").split("/");
+	if (segments.length < 2 || !segments.every((segment) => /^\w[\w.-]*$/.test(segment) && !segment.endsWith(".") && !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment))) throw invalid();
+	const owner = segments.slice(0, -1).join("/");
+	const name = segments.at(-1);
+	const webUrl = `${webProtocol(site, url.host, url.protocol)}//${url.host}/${segments.join("/")}`;
+	return {
+		host: url.host,
+		owner,
+		name,
+		remoteUrl: url.protocol === "ssh:" ? `git@${url.hostname}:${segments.join("/")}.git` : `${webUrl}.git`,
+		webUrl
+	};
+}
+/** ssh 远端没有网页协议，按渠道配置的站点协议归一；站点不是同一台主机时退回 https。 */
+function webProtocol(site, host, protocol) {
+	if (protocol !== "ssh:" || !site) return protocol;
+	try {
+		const configured = new URL(site);
+		return configured.host === host && configured.protocol === "http:" ? "http:" : "https:";
+	} catch {
+		return "https:";
+	}
+}
+/**
+* 归一化仓库路径：git remote 与 issue / PR 网页地址都归到 `owner/repo`（小写）。
+* 话题 refId、项目 remoteUrl 和邮件里的 repository 用同一种形式，匹配不再受大小写影响。
+*/
+function repositoryOf(value) {
+	if (!value) return null;
+	const scp = /^git@[^/:]+:(.+)$/.exec(value);
+	let path;
+	if (scp) path = scp[1];
+	else try {
+		path = new URL(value).pathname;
+	} catch {
+		return null;
+	}
+	const topic = /^\/(.+?)\/(?:-\/)?(?:issues|pull|merge_requests|work_items)\/[1-9]\d*\/?$/.exec(path);
+	return (topic ? topic[1] : path.replace(/^\/+/, "").replace(/\/+$/, "").replace(/\.git$/, "")).toLowerCase() || null;
+}
+function parseRepositoryRemote(value, gitlabHost = "https://gitlab.com") {
+	const invalid = () => /* @__PURE__ */ new Error("invalid_repository_remote");
+	let configured;
+	try {
+		configured = new URL(gitlabHost);
+	} catch {
+		throw invalid();
+	}
+	if (!["http:", "https:"].includes(configured.protocol) || configured.username || configured.password || configured.pathname !== "/" || configured.search || configured.hash) throw invalid();
+	const remote = parseGitRemote(value, gitlabHost);
+	const platform = remote.host === "github.com" ? "github" : remote.host === configured.host ? "gitlab" : null;
+	if (!platform || platform === "github" && remote.owner.includes("/")) throw invalid();
+	return {
+		...remote,
+		platform,
+		defaultName: `${platform}/${remote.name}`
+	};
+}
+// src/service/inbox.ts
+let stopped$3 = false;
+const inbox = defineService({
+	notify: singlet((agent) => `inbox:notify:${agent.session.id}`, async (agent) => {
+		if (agent.status !== "idle") return;
+		const mailbox = await inbox.peek(agent.session.id);
+		if (!mailbox) return;
+		const revision = mailbox.messages.map((message) => [message.id, message.escalations]).sort().map((parts) => parts.join(":")).join("|");
+		if (!revision) return;
+		const { events } = await session.history(agent.session.id);
+		if ([...agent.inbox.nextTurn, ...agent.inbox.nextStep].some((message) => message.source.kind === "supermesh-mailbox" && message.source.revision === revision)) return;
+		if (events.some((event) => (event.type === "user/message" ? [event.data] : event.type === "agent/inbox/spliced" ? event.data.inserted : []).some((message) => message.source.kind === "supermesh-mailbox" && message.source.revision === revision))) return;
+		const text = `你有${mailbox.pendingCount}个未处理邮件。用 read_mailbox 读取邮件和项目上下文，处理完成后显式完成邮件。`;
+		const message = createUserMessage({
+			content: [{
+				type: "text",
+				text
+			}],
+			source: {
+				kind: "supermesh-mailbox",
+				form: "notice",
+				summary: text,
+				revision
+			}
+		});
+		if (stopped$3 || !await session.resolve(agent.session.id)) return;
+		agent.followup(message);
+	}),
+	async peek(id) {
+		const identity = await session.resolve(id);
+		if (!identity) return null;
+		const scope = scopeOf(identity);
+		if (!scope) return null;
+		const rows = await db.inbox.listScoped(scope);
+		const triggers = /* @__PURE__ */ new Map();
+		for (const triggerId of new Set(rows.map((message) => message.triggerId).filter(Boolean))) {
+			const trigger = await db.trigger.findById(triggerId);
+			if (trigger) triggers.set(triggerId, {
+				kind: trigger.kind,
+				actorName: trigger.actorName,
+				human: Boolean(trigger.human),
+				mentioned: Boolean(trigger.mentioned),
+				strength: await triggerStrength(trigger)
+			});
+		}
+		const threads = /* @__PURE__ */ new Map();
+		for (const threadId of new Set(rows.map((message) => message.threadId).filter(Boolean))) {
+			const thread = await db.thread.findById(threadId);
+			if (!thread) continue;
+			const owner = thread.projectId ? await db.project.findById(thread.projectId) : void 0;
+			threads.set(thread.id, {
+				id: thread.id,
+				kind: thread.kind,
+				refId: thread.refId,
+				title: thread.title,
+				url: thread.url,
+				triage: thread.triage,
+				projectId: thread.projectId,
+				repository: thread.channelId === "github" || thread.channelId === "gitlab" ? repositoryOf(thread.url) : null,
+				project: owner ? {
+					id: owner.id,
+					name: owner.name,
+					enabled: Boolean(owner.enabled)
+				} : null
+			});
+		}
+		const messages = rows.map((message) => ({
+			...message,
+			...message.triggerId && triggers.has(message.triggerId) ? { trigger: triggers.get(message.triggerId) } : {},
+			...message.threadId && threads.has(message.threadId) ? { thread: threads.get(message.threadId) } : {}
+		}));
+		const projects = (await db.project.listAll()).filter((project) => project.enabled && (identity.role === "main" || project.id === identity.projectId)).map(({ id, name, directory, remoteUrl }) => ({
+			id,
+			name,
+			directory,
+			remoteUrl,
+			repository: repositoryOf(remoteUrl)
+		}));
+		return {
+			sessionId: id,
+			role: scope.type,
+			projects,
+			pendingCount: messages.length,
+			messages
+		};
+	},
+	async read(id, ids) {
+		const mailbox = await inbox.peek(id);
+		if (!mailbox) throw new Error("unknown_session");
+		const now = (/* @__PURE__ */ new Date()).toISOString();
+		const selected = ids?.length ? mailbox.messages.filter((message) => ids.includes(message.id)) : mailbox.messages;
+		await db.inbox.markRead(selected.filter((message) => !message.readAt).map((message) => message.id), now);
+		if (!ids?.length) return mailbox;
+		const missing = ids.filter((id) => !mailbox.messages.some((message) => message.id === id));
+		return {
+			...mailbox,
+			messages: selected,
+			missing
+		};
+	},
+	async complete(id, ids) {
+		const identity = await session.resolve(id);
+		if (!identity) throw new Error("unknown_session");
+		const scope = scopeOf(identity);
+		if (!scope) throw new Error("unknown_session");
+		return db.inbox.completeScoped(ids, scope, (/* @__PURE__ */ new Date()).toISOString());
+	},
+	start() {
+		if (singlet.busy("inbox:delivery") || singlet.busy("inbox:answers")) throw new Error("inbox_busy");
+		stopped$3 = false;
+		return async () => {
+			stopped$3 = true;
+			await Promise.allSettled([singlet.drain()]);
+		};
+	},
+	deliver: singlet("inbox:delivery", async () => {
+		const settings = await setting.load();
+		const notified = /* @__PURE__ */ new Set();
+		const woken = /* @__PURE__ */ new Set();
+		for (const message of await db.inbox.listDelivery()) {
+			if (stopped$3) break;
+			const key = [
+				message.type,
+				message.projectId,
+				message.supervisorId,
+				message.ticketId
+			].join(":");
+			if (message.ticketId && (await db.ticket.findById(message.ticketId))?.paused) continue;
+			if (message.type === "project" && message.projectId && !(await db.project.findById(message.projectId))?.enabled) continue;
+			if (message.type === "supervisor" && message.supervisorId && (await db.supervisor.findById(message.supervisorId))?.status !== "active") continue;
+			if (notified.has(key)) continue;
+			if (message.status === "stalled" || message.nextRetryAt && message.nextRetryAt > (/* @__PURE__ */ new Date()).toISOString()) continue;
+			try {
+				const id = await recipient(message);
+				if (!id) throw new Error("recipient_session_unavailable");
+				const agent = await session.activate(id);
+				if (stopped$3) break;
+				if (agent.status === "idle" && !woken.has(id)) {
+					woken.add(id);
+					await inbox.notify(agent);
+				}
+				notified.add(key);
+				await db.inbox.resetDelivery(message.id);
+			} catch (error) {
+				if (stopped$3) break;
+				const reason = error instanceof Error ? error.message : String(error);
+				const attempts = message.deliveryAttempts + 1;
+				const delay = Math.min(2 ** Math.min(attempts, 20), settings.deliveryRetryCeilingSeconds) * 1e3;
+				await db.inbox.recordDeliveryFailure(message.id, reason, new Date(Date.now() + delay).toISOString());
+				if (attempts >= settings.deliveryMaxAttempts) await db.inbox.markStalled(message.id, reason);
+			}
+		}
+	}),
+	deliverAnswers: singlet("inbox:answers", async () => {
+		for (const message of await db.inbox.listAnswered()) {
+			if (stopped$3) break;
+			if (!message.answer || message.nextRetryAt && message.nextRetryAt > (/* @__PURE__ */ new Date()).toISOString()) continue;
+			try {
+				if (message.origin !== "worker") {
+					await db.inbox.enqueueAnswer(message);
+					await db.inbox.settleAnswer(message.id, (/* @__PURE__ */ new Date()).toISOString());
+					continue;
+				}
+				if (message.ticketId && (await db.ticket.findById(message.ticketId))?.paused) continue;
+				const worker = message.workerId ? await db.worker.findById(message.workerId) : void 0;
+				if (!worker) {
+					await db.inbox.relayAnswer(message.id, "提问的 Worker 记录已不存在，答案没能送到它手里", (/* @__PURE__ */ new Date()).toISOString());
+					continue;
+				}
+				if (worker.status === "queued") continue;
+				if (!await session.resolve(worker.id)) {
+					await db.inbox.relayAnswer(message.id, `${worker.id} 的会话已归档或日志缺失，答案没能送到它手里`, (/* @__PURE__ */ new Date()).toISOString());
+					continue;
+				}
+				await resumeWorker(worker);
+				await session.activate(worker.id);
+				await session.send(worker.id, `[Answer ${message.id}] ${message.answer}`, "reply", `supermesh:answer:${message.id}`);
+				await db.inbox.finishAnswer(message.id, (/* @__PURE__ */ new Date()).toISOString());
+			} catch (error) {
+				if (stopped$3) break;
+				const reason = error instanceof Error ? error.message : String(error);
+				const settings = await setting.load();
+				const attempts = message.deliveryAttempts + 1;
+				const delays = Math.min(2 ** Math.min(attempts, 20), settings.deliveryRetryCeilingSeconds) * 1e3;
+				await db.inbox.recordDeliveryFailure(message.id, reason, new Date(Date.now() + delays).toISOString());
+				if (attempts >= settings.deliveryMaxAttempts) await db.inbox.relayAnswer(message.id, `答案投递失败（${reason}）`, (/* @__PURE__ */ new Date()).toISOString());
+			}
+		}
+	})
+});
+/**
+* 把已经结束、但会话还在的 Worker 重新拉起来。
+*
+* 答案要送进一个 ended 的 Worker，光 send 不够：worker 记录不回到 running，
+* 这一轮结束时就没人收尾（observe 只认 running），票会一直停在原状态。
+*/
+async function resumeWorker(worker) {
+	if (worker.status !== "ended") return;
+	await db.worker.resume(worker.id, (/* @__PURE__ */ new Date()).toISOString());
+}
+async function recipient(message) {
+	if (message.type === "main") return session.create("main", {});
+	if (message.type === "project" && message.projectId) return session.create("project", { projectId: message.projectId });
+	if (message.type === "supervisor" && message.supervisorId) return session.create("supervisor", { supervisorId: message.supervisorId });
+	throw new Error("invalid_inbox_recipient");
+}
+function scopeOf(identity) {
+	if (identity.role === "main") return { type: "main" };
+	if (identity.role === "project" && identity.projectId) return {
+		type: "project",
+		projectId: identity.projectId
+	};
+	if (identity.role === "supervisor" && identity.supervisorId) return {
+		type: "supervisor",
+		supervisorId: identity.supervisorId
+	};
+	return null;
+}
 // src/service/session.ts
 const presets$1 = {
 	main: "orchestrator",
 	project: "manager",
-	supervisor: "supervisor",
-	worker: "worker"
+	supervisor: "supervisor"
 };
+const workerExcludedPresets = /* @__PURE__ */ new Set(["cordis"]);
 const registered = /* @__PURE__ */ new Set();
+const activeWorkers = /* @__PURE__ */ new Set();
 let controller$2 = new AbortController();
-let stopped$3 = false;
+let stopped$2 = false;
 const session = defineService({
 	register(id) {
 		registered.add(id);
@@ -2087,16 +2421,33 @@ const session = defineService({
 			registered.delete(id);
 		};
 	},
-	/** 同步判定一个 Agent 是不是插件的四个角色会话：只按预设判断，不读会话历史。 */
+	isOwnPreset(id) {
+		return registered.has(id) || Object.values(presets$1).includes(id);
+	},
+	isWorkerPresetAllowed(id) {
+		return !session.isOwnPreset(id) && !workerExcludedPresets.has(id);
+	},
+	/** 同步判定一个 Agent 是不是插件的四个角色会话：Worker 靠活跃集合，其余按预设判断。 */
 	roleOf(agent) {
+		if (activeWorkers.has(agent.session.id)) return "worker";
+		if (agent.session.header.parentSession && activeWorkers.has(agent.session.header.parentSession)) return "worker";
 		const preset = getServerContext(server).agentPresets.composedPreset(agent.ctx);
 		if (!preset || !registered.has(preset)) return null;
 		return Object.keys(presets$1).find((role) => presets$1[role] === preset) ?? null;
 	},
 	async attach(agent) {
 		const ctx = getServerContext(server);
+		if (agent.session.header.origin === "subagent" || agent.session.header.parentSession || ctx.workspaceRegistry.archivedSessionIds.includes(agent.session.id)) return null;
+		if (await db.worker.findById(agent.session.id)) {
+			activeWorkers.add(agent.session.id);
+			agent.ctx.effect(() => () => {
+				activeWorkers.delete(agent.session.id);
+			}, "supermesh:worker-role");
+			await bindWorkspace(agent.session.id, agent.session.header.cwd);
+			return "worker";
+		}
 		const preset = ctx.agentPresets.composedPreset(agent.ctx);
-		if (!preset || !registered.has(preset) || agent.session.header.origin === "subagent" || agent.session.header.parentSession || ctx.workspaceRegistry.archivedSessionIds.includes(agent.session.id)) return null;
+		if (!preset || !registered.has(preset)) return null;
 		const role = Object.keys(presets$1).find((role) => presets$1[role] === preset);
 		if (!role) return null;
 		if (role === "main") {
@@ -2110,9 +2461,9 @@ const session = defineService({
 	start() {
 		if (singlet.busy("session:workspace")) throw new Error("session_busy");
 		controller$2 = new AbortController();
-		stopped$3 = false;
+		stopped$2 = false;
 		return async () => {
-			stopped$3 = true;
+			stopped$2 = true;
 			controller$2.abort(/* @__PURE__ */ new Error("session_stopped"));
 			await Promise.allSettled([singlet.drain()]);
 		};
@@ -2131,7 +2482,7 @@ const session = defineService({
 			if (error instanceof Error && "code" in error && error.code === "SESSION_QUERY_SESSION_NOT_FOUND") return null;
 			throw error;
 		}
-		if (!preset || !registered.has(preset) || header.origin === "subagent" || header.parentSession) return null;
+		if (header.origin === "subagent" || header.parentSession) return null;
 		const [worker, project, supervisor] = await Promise.all([
 			db.worker.findById(id),
 			db.project.findBySession(id),
@@ -2143,8 +2494,6 @@ const session = defineService({
 			supervisor
 		].filter(Boolean).length > 1) throw new Error("session_binding_conflict");
 		if (worker) {
-			const agent = ctx.agents.get(sid);
-			if (preset !== presets$1.worker || agent && ctx.agentPresets.composedPreset(agent.ctx) !== presets$1.worker) return null;
 			const ticket = await db.ticket.findById(worker.ticketId);
 			return ticket ? {
 				role: "worker",
@@ -2153,6 +2502,7 @@ const session = defineService({
 				workerId: worker.id
 			} : null;
 		}
+		if (!preset || !registered.has(preset)) return null;
 		if (project) return preset === presets$1.project ? {
 			role: "project",
 			projectId: project.id
@@ -2183,7 +2533,7 @@ const session = defineService({
 		return id && (await session.resolve(id))?.role === "main" ? id : null;
 	},
 	create: singlet((role, options) => `session:create:${role}:${role === "worker" ? options.sessionId : role === "project" ? options.projectId : role === "supervisor" ? options.supervisorId : "main"}`, async (role, options) => {
-		if (stopped$3) throw new Error("runtime_stopping");
+		if (stopped$2) throw new Error("runtime_stopping");
 		const ctx = getServerContext(server);
 		const project = options.projectId ? await db.project.findById(options.projectId) : void 0;
 		const supervisor = options.supervisorId ? await db.supervisor.findById(options.supervisorId) : void 0;
@@ -2220,10 +2570,12 @@ const session = defineService({
 			if (!options.directory) throw new Error("worker_directory_required");
 		}
 		const location = role === "worker" ? { cwd: options.directory } : { workspaceId: (await session.workspace()).id };
+		const rawWorkerPreset = role === "worker" ? (await setting.load()).workerPreset : void 0;
+		const workerPreset = rawWorkerPreset && session.isWorkerPresetAllowed(rawWorkerPreset) ? rawWorkerPreset : void 0;
 		const id = (await ctx.sessionController.create({
 			sessionId: SessionId(requestedId),
 			...location,
-			agentPreset: presets$1[role]
+			...role === "worker" ? workerPreset ? { agentPreset: workerPreset } : {} : { agentPreset: presets$1[role] }
 		})).sessionId;
 		if (id !== requestedId) throw new Error("session_identity_conflict");
 		if (role === "main") await storage.setItem("orchestrator.id", id);
@@ -2241,7 +2593,7 @@ const session = defineService({
 	}),
 	send: singlet((id, text, _mode, requestId = "") => `session:send:${id}:${requestId}:${text.length}:${text.slice(0, 64)}`, async (id, text, mode = "queue", requestId = randomUUID()) => {
 		if (!text.trim()) throw new Error("empty_message");
-		if (stopped$3) throw new Error("runtime_stopping");
+		if (stopped$2) throw new Error("runtime_stopping");
 		if (!await session.resolve(id)) throw new Error(await db.worker.findById(id) ? "worker_session_unavailable" : "unknown_session");
 		const ctx = getServerContext(server);
 		if (mode === "interrupt") await session.cancel(id, true);
@@ -2330,6 +2682,18 @@ const session = defineService({
 		}
 		return receipts;
 	},
+	/**
+	* 会话里是否已经投递过派工指令。派工 prompt 的 rpcId 固定以
+	* `supermesh:worker:<id>:` 开头：有记录说明 Worker 已经知道票号、标题和边界，
+	* 重派只能发续跑通知，不能再把整条指令铺一遍。
+	*/
+	async dispatched(id) {
+		const { events } = await getServerContext(server).sessionQuery.readSession(SessionId(id));
+		const prefix = `supermesh:worker:${id}:`;
+		return events.some((event) => {
+			return (event.type === "user/message" ? [event.data] : event.type === "agent/inbox/spliced" ? event.data.inserted : []).some((message) => message.source.kind === "user" && "rpcId" in message.source && typeof message.source.rpcId === "string" && message.source.rpcId.startsWith(prefix));
+		});
+	},
 	async activity(id) {
 		const ctx = getServerContext(server);
 		const activities = await ctx.waterfall("workspace/session-activity", { sessionId: SessionId(id) }, () => Promise.resolve([]));
@@ -2385,310 +2749,50 @@ async function resolveAgent(id) {
 	if ("error" in result) throw result.error;
 	return result.agent;
 }
-// src/utils/repository.ts
-function parseGitRemote(value, site) {
-	const invalid = () => /* @__PURE__ */ new Error("invalid_repository_remote");
-	if (typeof value !== "string" || !value || value !== value.trim() || /[\s\\%]/.test(value)) throw invalid();
-	const scp = /^git@([^/:]+):(.+)$/.exec(value);
-	let url;
-	try {
-		url = new URL(scp ? `ssh://git@${scp[1]}/${scp[2]}` : value);
-	} catch {
-		throw invalid();
-	}
-	if (![
-		"http:",
-		"https:",
-		"ssh:"
-	].includes(url.protocol) || !url.hostname || url.password || url.search || url.hash) throw invalid();
-	if (url.protocol === "ssh:" ? url.username !== "git" || Boolean(url.port) : Boolean(url.username) || url.hostname === "github.com" && (url.protocol !== "https:" || Boolean(url.port))) throw invalid();
-	const segments = (scp ? scp[2] : value.slice(value.indexOf("://") + 3).replace(/^[^/]+\//, "")).replace(/\/$/, "").replace(/\.git$/, "").split("/");
-	if (segments.length < 2 || !segments.every((segment) => /^\w[\w.-]*$/.test(segment) && !segment.endsWith(".") && !/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(segment))) throw invalid();
-	const owner = segments.slice(0, -1).join("/");
-	const name = segments.at(-1);
-	const webUrl = `${webProtocol(site, url.host, url.protocol)}//${url.host}/${segments.join("/")}`;
+// src/server/routes/agent.preset.get.ts
+var agent_preset_get_default = defineHandler(async () => {
+	const ctx = getServerContext(server);
+	const [{ workerPreset }, list] = await Promise.all([setting.load(), ctx.agentPresets.list()]);
+	const defaultId = ctx.agentPresets.defaultId;
 	return {
-		host: url.host,
-		owner,
-		name,
-		remoteUrl: url.protocol === "ssh:" ? `git@${url.hostname}:${segments.join("/")}.git` : `${webUrl}.git`,
-		webUrl
+		selected: workerPreset,
+		defaultId,
+		presets: list.filter((preset) => session.isWorkerPresetAllowed(preset.id)).map((preset) => ({
+			id: preset.id,
+			isDefault: preset.id === defaultId,
+			...preset.name === void 0 ? {} : { name: preset.name },
+			...preset.description === void 0 ? {} : { description: preset.description },
+			...preset.broken === void 0 ? {} : { broken: preset.broken }
+		}))
 	};
-}
-/** ssh 远端没有网页协议，按渠道配置的站点协议归一；站点不是同一台主机时退回 https。 */
-function webProtocol(site, host, protocol) {
-	if (protocol !== "ssh:" || !site) return protocol;
-	try {
-		const configured = new URL(site);
-		return configured.host === host && configured.protocol === "http:" ? "http:" : "https:";
-	} catch {
-		return "https:";
-	}
-}
-/**
-* 归一化仓库路径：git remote 与 issue / PR 网页地址都归到 `owner/repo`（小写）。
-* 话题 refId、项目 remoteUrl 和邮件里的 repository 用同一种形式，匹配不再受大小写影响。
-*/
-function repositoryOf(value) {
-	if (!value) return null;
-	const scp = /^git@[^/:]+:(.+)$/.exec(value);
-	let path;
-	if (scp) path = scp[1];
-	else try {
-		path = new URL(value).pathname;
-	} catch {
-		return null;
-	}
-	const topic = /^\/(.+?)\/(?:-\/)?(?:issues|pull|merge_requests|work_items)\/[1-9]\d*\/?$/.exec(path);
-	return (topic ? topic[1] : path.replace(/^\/+/, "").replace(/\/+$/, "").replace(/\.git$/, "")).toLowerCase() || null;
-}
-function parseRepositoryRemote(value, gitlabHost = "https://gitlab.com") {
-	const invalid = () => /* @__PURE__ */ new Error("invalid_repository_remote");
-	let configured;
-	try {
-		configured = new URL(gitlabHost);
-	} catch {
-		throw invalid();
-	}
-	if (!["http:", "https:"].includes(configured.protocol) || configured.username || configured.password || configured.pathname !== "/" || configured.search || configured.hash) throw invalid();
-	const remote = parseGitRemote(value, gitlabHost);
-	const platform = remote.host === "github.com" ? "github" : remote.host === configured.host ? "gitlab" : null;
-	if (!platform || platform === "github" && remote.owner.includes("/")) throw invalid();
-	return {
-		...remote,
-		platform,
-		defaultName: `${platform}/${remote.name}`
-	};
-}
-// src/service/inbox.ts
-let stopped$2 = false;
-const inbox = defineService({
-	notify: singlet((agent) => `inbox:notify:${agent.session.id}`, async (agent) => {
-		if (agent.status !== "idle") return;
-		const mailbox = await inbox.peek(agent.session.id);
-		if (!mailbox) return;
-		const revision = mailbox.messages.map((message) => [message.id, message.escalations]).sort().map((parts) => parts.join(":")).join("|");
-		if (!revision) return;
-		const { events } = await session.history(agent.session.id);
-		if ([...agent.inbox.nextTurn, ...agent.inbox.nextStep].some((message) => message.source.kind === "supermesh-mailbox" && message.source.revision === revision)) return;
-		if (events.some((event) => (event.type === "user/message" ? [event.data] : event.type === "agent/inbox/spliced" ? event.data.inserted : []).some((message) => message.source.kind === "supermesh-mailbox" && message.source.revision === revision))) return;
-		const text = `你有${mailbox.pendingCount}个未处理邮件。用 read_mailbox 读取邮件和项目上下文，处理完成后显式完成邮件。`;
-		const message = createUserMessage({
-			content: [{
-				type: "text",
-				text
-			}],
-			source: {
-				kind: "supermesh-mailbox",
-				form: "notice",
-				summary: text,
-				revision
-			}
-		});
-		if (stopped$2 || !await session.resolve(agent.session.id)) return;
-		agent.followup(message);
-	}),
-	async peek(id) {
-		const identity = await session.resolve(id);
-		if (!identity) return null;
-		const scope = scopeOf(identity);
-		if (!scope) return null;
-		const rows = await db.inbox.listScoped(scope);
-		const triggers = /* @__PURE__ */ new Map();
-		for (const triggerId of new Set(rows.map((message) => message.triggerId).filter(Boolean))) {
-			const trigger = await db.trigger.findById(triggerId);
-			if (trigger) triggers.set(triggerId, {
-				kind: trigger.kind,
-				actorName: trigger.actorName,
-				human: Boolean(trigger.human),
-				mentioned: Boolean(trigger.mentioned),
-				strength: await triggerStrength(trigger)
-			});
-		}
-		const threads = /* @__PURE__ */ new Map();
-		for (const threadId of new Set(rows.map((message) => message.threadId).filter(Boolean))) {
-			const thread = await db.thread.findById(threadId);
-			if (!thread) continue;
-			const owner = thread.projectId ? await db.project.findById(thread.projectId) : void 0;
-			threads.set(thread.id, {
-				id: thread.id,
-				kind: thread.kind,
-				refId: thread.refId,
-				title: thread.title,
-				url: thread.url,
-				triage: thread.triage,
-				projectId: thread.projectId,
-				repository: thread.channelId === "github" || thread.channelId === "gitlab" ? repositoryOf(thread.url) : null,
-				project: owner ? {
-					id: owner.id,
-					name: owner.name,
-					enabled: Boolean(owner.enabled)
-				} : null
-			});
-		}
-		const messages = rows.map((message) => ({
-			...message,
-			...message.triggerId && triggers.has(message.triggerId) ? { trigger: triggers.get(message.triggerId) } : {},
-			...message.threadId && threads.has(message.threadId) ? { thread: threads.get(message.threadId) } : {}
-		}));
-		const projects = (await db.project.listAll()).filter((project) => project.enabled && (identity.role === "main" || project.id === identity.projectId)).map(({ id, name, directory, remoteUrl }) => ({
-			id,
-			name,
-			directory,
-			remoteUrl,
-			repository: repositoryOf(remoteUrl)
-		}));
-		return {
-			sessionId: id,
-			role: scope.type,
-			projects,
-			pendingCount: messages.length,
-			messages
-		};
-	},
-	async read(id, ids) {
-		const mailbox = await inbox.peek(id);
-		if (!mailbox) throw new Error("unknown_session");
-		const now = (/* @__PURE__ */ new Date()).toISOString();
-		const selected = ids?.length ? mailbox.messages.filter((message) => ids.includes(message.id)) : mailbox.messages;
-		await db.inbox.markRead(selected.filter((message) => !message.readAt).map((message) => message.id), now);
-		if (!ids?.length) return mailbox;
-		const missing = ids.filter((id) => !mailbox.messages.some((message) => message.id === id));
-		return {
-			...mailbox,
-			messages: selected,
-			missing
-		};
-	},
-	async complete(id, ids) {
-		const identity = await session.resolve(id);
-		if (!identity) throw new Error("unknown_session");
-		const scope = scopeOf(identity);
-		if (!scope) throw new Error("unknown_session");
-		return db.inbox.completeScoped(ids, scope, (/* @__PURE__ */ new Date()).toISOString());
-	},
-	start() {
-		if (singlet.busy("inbox:delivery") || singlet.busy("inbox:answers")) throw new Error("inbox_busy");
-		stopped$2 = false;
-		return async () => {
-			stopped$2 = true;
-			await Promise.allSettled([singlet.drain()]);
-		};
-	},
-	deliver: singlet("inbox:delivery", async () => {
-		const settings = await setting.load();
-		const notified = /* @__PURE__ */ new Set();
-		const woken = /* @__PURE__ */ new Set();
-		for (const message of await db.inbox.listDelivery()) {
-			if (stopped$2) break;
-			const key = [
-				message.type,
-				message.projectId,
-				message.supervisorId,
-				message.ticketId
-			].join(":");
-			if (message.ticketId && (await db.ticket.findById(message.ticketId))?.paused) continue;
-			if (message.type === "project" && message.projectId && !(await db.project.findById(message.projectId))?.enabled) continue;
-			if (message.type === "supervisor" && message.supervisorId && (await db.supervisor.findById(message.supervisorId))?.status !== "active") continue;
-			if (notified.has(key)) continue;
-			if (message.status === "stalled" || message.nextRetryAt && message.nextRetryAt > (/* @__PURE__ */ new Date()).toISOString()) continue;
-			try {
-				const id = await recipient(message);
-				if (!id) throw new Error("recipient_session_unavailable");
-				const agent = await session.activate(id);
-				if (stopped$2) break;
-				if (agent.status === "idle" && !woken.has(id)) {
-					woken.add(id);
-					await inbox.notify(agent);
-				}
-				notified.add(key);
-				await db.inbox.resetDelivery(message.id);
-			} catch (error) {
-				if (stopped$2) break;
-				const reason = error instanceof Error ? error.message : String(error);
-				const attempts = message.deliveryAttempts + 1;
-				const delay = Math.min(2 ** Math.min(attempts, 20), settings.deliveryRetryCeilingSeconds) * 1e3;
-				await db.inbox.recordDeliveryFailure(message.id, reason, new Date(Date.now() + delay).toISOString());
-				if (attempts >= settings.deliveryMaxAttempts) await db.inbox.markStalled(message.id, reason);
-			}
-		}
-	}),
-	deliverAnswers: singlet("inbox:answers", async () => {
-		for (const message of await db.inbox.listAnswered()) {
-			if (stopped$2) break;
-			if (!message.answer || message.nextRetryAt && message.nextRetryAt > (/* @__PURE__ */ new Date()).toISOString()) continue;
-			try {
-				if (message.origin !== "worker") {
-					await db.inbox.enqueueAnswer(message);
-					await db.inbox.settleAnswer(message.id, (/* @__PURE__ */ new Date()).toISOString());
-					continue;
-				}
-				if (message.ticketId && (await db.ticket.findById(message.ticketId))?.paused) continue;
-				const worker = message.workerId ? await db.worker.findById(message.workerId) : void 0;
-				if (!worker) {
-					await db.inbox.relayAnswer(message.id, "提问的 Worker 记录已不存在，答案没能送到它手里", (/* @__PURE__ */ new Date()).toISOString());
-					continue;
-				}
-				if (worker.status === "queued") continue;
-				if (!await session.resolve(worker.id)) {
-					await db.inbox.relayAnswer(message.id, `${worker.id} 的会话已归档或日志缺失，答案没能送到它手里`, (/* @__PURE__ */ new Date()).toISOString());
-					continue;
-				}
-				await resumeWorker(worker);
-				await session.activate(worker.id);
-				await session.send(worker.id, `[Answer ${message.id}] ${message.answer}`, "reply", `supermesh:answer:${message.id}`);
-				await db.inbox.finishAnswer(message.id, (/* @__PURE__ */ new Date()).toISOString());
-			} catch (error) {
-				if (stopped$2) break;
-				const reason = error instanceof Error ? error.message : String(error);
-				const settings = await setting.load();
-				const attempts = message.deliveryAttempts + 1;
-				const delays = Math.min(2 ** Math.min(attempts, 20), settings.deliveryRetryCeilingSeconds) * 1e3;
-				await db.inbox.recordDeliveryFailure(message.id, reason, new Date(Date.now() + delays).toISOString());
-				if (attempts >= settings.deliveryMaxAttempts) await db.inbox.relayAnswer(message.id, `答案投递失败（${reason}）`, (/* @__PURE__ */ new Date()).toISOString());
-			}
-		}
-	})
 });
-/**
-* 把已经结束、但会话还在的 Worker 重新拉起来。
-*
-* 答案要送进一个 ended 的 Worker，光 send 不够：worker 记录不回到 running，
-* 这一轮结束时就没人收尾（observe 只认 running），票会一直停在原状态。
-*/
-async function resumeWorker(worker) {
-	if (worker.status !== "ended") return;
-	const now = (/* @__PURE__ */ new Date()).toISOString();
-	await db.worker.update(worker.id, {
-		status: "running",
-		endedAt: null,
-		endedReason: null
+// src/server/routes/agent.preset.patch.ts
+var agent_preset_patch_default = defineHandler(async (event) => {
+	const body = await readBody(event);
+	if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some((key) => key !== "preset") || body.preset !== null && typeof body.preset !== "string") throw new HTTPError({
+		status: 400,
+		message: "invalid_agent_preset"
 	});
-	const ticket = await db.ticket.findById(worker.ticketId);
-	if (ticket && ![
-		"done",
-		"completed",
-		"cancelled"
-	].includes(ticket.status)) await db.ticket.start(ticket.id, now, now);
-}
-async function recipient(message) {
-	if (message.type === "main") return session.create("main", {});
-	if (message.type === "project" && message.projectId) return session.create("project", { projectId: message.projectId });
-	if (message.type === "supervisor" && message.supervisorId) return session.create("supervisor", { supervisorId: message.supervisorId });
-	throw new Error("invalid_inbox_recipient");
-}
-function scopeOf(identity) {
-	if (identity.role === "main") return { type: "main" };
-	if (identity.role === "project" && identity.projectId) return {
-		type: "project",
-		projectId: identity.projectId
-	};
-	if (identity.role === "supervisor" && identity.supervisorId) return {
-		type: "supervisor",
-		supervisorId: identity.supervisorId
-	};
-	return null;
-}
+	const trimmed = typeof body.preset === "string" ? body.preset.trim() : "";
+	const next = trimmed.length > 0 ? trimmed : null;
+	if (next !== null) {
+		if (!session.isWorkerPresetAllowed(next)) throw new HTTPError({
+			status: 400,
+			message: "invalid_agent_preset"
+		});
+		const ctx = getServerContext(server);
+		try {
+			const resolved = await ctx.agentPresets.resolve(next);
+			if (resolved.broken) throw new Error(resolved.broken);
+		} catch (error) {
+			throw new HTTPError({
+				status: 400,
+				message: `unresolved_agent_preset: ${error instanceof Error ? error.message : String(error)}`
+			});
+		}
+	}
+	return { selected: (await setting.save({ workerPreset: next })).workerPreset };
+});
 // src/server/routes/ask.[id].answer.post.ts
 var ask__id__answer_post_default = defineHandler(async (event) => {
 	const id = getRouterParam(event, "id", { decode: true });
@@ -2907,6 +3011,19 @@ function dropOf(row) {
 		actor,
 		at
 	} : null;
+}
+// src/service/devops.verification.ts
+function verificationRequest(kind, site, token) {
+	return {
+		endpoint: kind === "github" ? new URL("https://api.github.com/user") : new URL("/api/v4/user", site),
+		headers: kind === "github" ? {
+			authorization: `Bearer ${token}`,
+			accept: "application/vnd.github+json"
+		} : {
+			"private-token": token,
+			"accept": "application/json"
+		}
+	};
 }
 // src/service/shell.ts
 const directory = join(DSH_PLUGIN_HOME, "cli");
@@ -3198,14 +3315,14 @@ const devops = defineService({
 	},
 	save(kind, patch) {
 		return channel.serialize(() => save(kind, patch)).then(async (view) => {
-			const { shell } = await import("./shell-DfOVgaNA.js");
+			const { shell } = await import("./shell-BW6lsKRw.js");
 			await shell.refresh();
 			return view;
 		});
 	},
 	removeCredentials(kind) {
 		return channel.serialize(() => removeCredentials(kind)).then(async (view) => {
-			const { shell } = await import("./shell-DfOVgaNA.js");
+			const { shell } = await import("./shell-BW6lsKRw.js");
 			await shell.refresh();
 			return view;
 		});
@@ -3278,18 +3395,15 @@ async function save(kind, patch) {
 	return (await channel.list()).find((item) => item.kind === kind);
 }
 async function verify(kind, url, token) {
-	const endpoint = kind === "github" ? "https://api.github.com/user" : `${url.origin}/api/v4/user`;
-	const env = await channelProxyEnvironment(new URL(endpoint), process.env);
+	const { endpoint, headers } = verificationRequest(kind, url, token);
+	const env = await channelProxyEnvironment(endpoint, process.env);
 	const dispatcher = await createRouteDispatcher({ get: (name) => env[name] === void 0 ? void 0 : { value: env[name] } }, { allowH2: false });
 	try {
 		let response;
 		try {
 			response = await fetch(endpoint, {
 				dispatcher,
-				headers: {
-					authorization: `Bearer ${token}`,
-					accept: kind === "github" ? "application/vnd.github+json" : "application/json"
-				},
+				headers,
 				signal: AbortSignal.timeout(15e3),
 				redirect: "error"
 			});
@@ -3298,22 +3412,22 @@ async function verify(kind, url, token) {
 		}
 		if (!response.ok) {
 			await response.body?.cancel();
-			throw new Error("channel_auth_failed");
+			throw new Error(response.status === 401 ? "channel_auth_failed" : "channel_verification_failed");
 		}
 		let identity;
 		try {
 			identity = await response.json();
 		} catch {
-			throw new Error("channel_auth_failed");
+			throw new Error("channel_verification_failed");
 		}
-		if (!identity || typeof identity !== "object" || Array.isArray(identity)) throw new Error("channel_auth_failed");
+		if (!identity || typeof identity !== "object" || Array.isArray(identity)) throw new Error("channel_verification_failed");
 		const user = identity;
 		const login = kind === "github" ? user.login : user.username ?? user.name;
-		if (typeof login !== "string" || !login.trim() || login.length > 200 || /[\r\n]/.test(login)) throw new Error("channel_auth_failed");
+		if (typeof login !== "string" || !login.trim() || login.length > 200 || /[\r\n]/.test(login)) throw new Error("channel_verification_failed");
 		const id = user.id;
-		if (typeof id !== "number" && typeof id !== "string") throw new Error("channel_auth_failed");
+		if (typeof id !== "number" && typeof id !== "string") throw new Error("channel_verification_failed");
 		const providerId = String(id);
-		if (!/^\d+$/.test(providerId)) throw new Error("channel_auth_failed");
+		if (!/^\d+$/.test(providerId)) throw new Error("channel_verification_failed");
 		return {
 			name: login.trim(),
 			avatar: null,
@@ -4753,6 +4867,8 @@ const server = defineWebServer((app) => {
 	app.get("/api/supermesh/agent/model", agent_model_get_default);
 	app.patch("/api/supermesh/agent/model", agent_model_patch_default);
 	app.get("/api/supermesh/agent/model/catalog", agent_model_catalog_get_default);
+	app.get("/api/supermesh/agent/preset", agent_preset_get_default);
+	app.patch("/api/supermesh/agent/preset", agent_preset_patch_default);
 	app.put("/api/supermesh/session/main", session_open_post_default);
 	app.get("/api/supermesh/session/role", session_role_get_default);
 	app.get("/api/supermesh/session/:id/context", session__id__context_get_default);
@@ -4795,6 +4911,8 @@ let stopped = false;
 let observing = false;
 /** 终态：不再派工、不再投递、授权已收回。 */
 const closed = (ticket) => ticket.status === "done" || ticket.status === "completed" || ticket.status === "cancelled";
+/** 重派复用同一个会话时只发这句：完整派工指令已经在会话里，不要再铺一遍。 */
+const RESUME_NOTE = "恢复继续：会话里已有完整派工指令，不要重做已经做过的步骤。先核对目录、git 历史与渠道的当前事实，再决定下一步；不要重复开 PR 或发布评论。";
 /** 票进终态后归档它名下所有已结束的 Worker 会话：已归档跳过，单个失败只告警，不阻断结单。 */
 const archiveEndedWorkers = singlet((ticketId) => `worker:archive:${ticketId}`, async (ticketId) => {
 	for (const current of await db.worker.listByTicket(ticketId)) {
@@ -4823,6 +4941,8 @@ const finish = singlet((current) => `worker:finish:${current.id}`, async (curren
 		}
 	}
 	if (stopped) return;
+	const activity = await session.activity(worker.id).catch(() => null);
+	if (activity && (activity.running || activity.queued)) return;
 	const now = (/* @__PURE__ */ new Date()).toISOString();
 	await db.worker.setBackgroundUntil(worker.id, null);
 	await db.worker.end(worker.id, reason ?? (worker.reportState === "failed" ? "failed" : "completed"), now);
@@ -4917,7 +5037,8 @@ const worker = defineService({
 				if (directory && worker.branch) await worktree.verify(project.directory, directory, worker.branch).catch(() => {
 					directory = null;
 				});
-				if (!await session.resolve(worker.id).then(Boolean).catch(() => false)) {
+				const existing = await session.resolve(worker.id).then(Boolean).catch(() => false);
+				if (!existing) {
 					await session.create("worker", {
 						sessionId: worker.id,
 						ticketId: ticket.id,
@@ -4941,7 +5062,11 @@ const worker = defineService({
 					const latest = await db.trigger.findLatestByThread(thread.threadId);
 					return latest ? `${thread.threadId}（trigger ${latest.id}）` : thread.threadId;
 				}));
-				const prompt = [
+				const prompt = existing && await session.dispatched(worker.id) ? [
+					`${ticket.id}: ${ticket.title}`,
+					worker.recoveryNote ?? RESUME_NOTE,
+					...sources.length ? ["来源话题：", ...sources] : []
+				].filter(Boolean).join(String.fromCharCode(10)) : [
 					`${ticket.id}: ${ticket.title}`,
 					ticket.description ?? "",
 					`执行配置：${JSON.stringify({
@@ -5037,6 +5162,10 @@ const worker = defineService({
 				}
 				if (worker.worktree && worker.branch) await worktree.verify(project.directory, worker.worktree, worker.branch);
 				if (!await session.resolve(worker.id)) {
+					await db.worker.requeue(worker.id);
+					continue;
+				}
+				if (!await session.dispatched(worker.id)) {
 					await db.worker.requeue(worker.id);
 					continue;
 				}
@@ -5233,4 +5362,4 @@ async function notifyRouter(current, reason) {
 		getServerContext(server).logger.warn("supermesh: worker %s settlement notice failed: %s", current.id, error instanceof Error ? error.message : String(error));
 	}
 }
-export { channelTriggerRejection as _, worktree as a, db as b, channel as c, session as d, latestTriggerStrength as f, addressedToBot as g, singlet as h, project as i, channelProxyEnvironment as l, defineService as m, archive as n, devops as o, setting as p, server as r, shell as s, worker as t, inbox as u, channelTriggerStrength as v, DSH_PLUGIN_HOME as x, ticketAllowed as y };
+export { DSH_PLUGIN_HOME as S, addressedToBot as _, worktree as a, ticketAllowed as b, channel as c, inbox as d, latestTriggerStrength as f, singlet as g, defineService as h, project as i, channelProxyEnvironment as l, setting as m, archive as n, devops as o, roleModel as p, server as r, shell as s, worker as t, session as u, channelTriggerRejection as v, db as x, channelTriggerStrength as y };

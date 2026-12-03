@@ -370,6 +370,27 @@ export async function getApiSupermeshAgentModelCatalog(config?: RequestInit) {
   return response.json() as Promise<Types.GetApiSupermeshAgentModelCatalogResponse>;
 }
 
+/** @method get */
+export async function getApiSupermeshAgentPreset(config?: RequestInit) {
+  const response = await fetch("/api/supermesh/agent/preset", {
+    ...config,
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+  return response.json() as Promise<Types.GetApiSupermeshAgentPresetResponse>;
+}
+
+/** @method patch */
+export async function patchApiSupermeshAgentPreset(body: Types.PatchApiSupermeshAgentPresetBody, config?: RequestInit) {
+  const response = await fetch("/api/supermesh/agent/preset", {
+    headers: { "Content-Type": "application/json" },
+    method: "PATCH",
+    body: JSON.stringify(body),
+    ...config,
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+  return response.json() as Promise<Types.PatchApiSupermeshAgentPresetResponse>;
+}
+
 /** @method put */
 export async function putApiSupermeshSessionMain(config?: RequestInit) {
   const response = await fetch("/api/supermesh/session/main", {
