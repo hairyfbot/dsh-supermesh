@@ -44,7 +44,7 @@ const { project: projects } = await import('@/service/project.ts')
 const { worker: workers } = await import('@/service/worker.ts')
 const { worktree } = await import('@/service/worktree.ts')
 const git = promisify(execFile)
-const roles = ['orchestrator', 'manager', 'supervisor', 'worker']
+const roles = ['orchestrator', 'manager', 'supervisor']
 const pluginHome = join(process.env.DSH_HOME, '.supermesh')
 const agentDirectory = join(pluginHome, 'workspace')
 const now = new Date().toISOString()
@@ -97,7 +97,7 @@ async function start() {
     ['dsh-client-connection', {}],
     ['dsh-commands', {}],
     ['dsh-client-file-upload', {}],
-    ['dsh-agent-preset-registry', { default: 'orchestrator' }],
+    ['dsh-agent-preset-registry', { default: 'standard' }],
     ['dsh-api-session-controller', {}],
     ...worktreeCases.has(caseName)
       ? [
@@ -119,7 +119,7 @@ async function start() {
       assert.equal(fiber.state, 2, `${name} must activate using real official services`)
     }
     const { default: AgentPreset } = await import('@deepseek-ai/dsh-agent-preset')
-    for (const id of roles)
+    for (const id of ['standard', 'ptc', ...roles])
       await ctx.plugin(AgentPreset, { id, plugins: [] })
     await loader.await()
     const unregister = roles.map(id => session.register(id))
@@ -595,6 +595,7 @@ const cases = {
   },
   async roleMarker() {
     const { shell } = await import('@/service/shell.ts')
+    const { setting } = await import('@/service/setting.ts')
     const { default: AgentPreset } = await import('@deepseek-ai/dsh-agent-preset')
     await runtime.ctx.plugin(AgentPreset, { id: 'plain', plugins: [] })
     const stopShell = await shell.start()
@@ -605,8 +606,21 @@ const cases = {
       const plain = await runtime.ctx.sessionController.create({ cwd: agentDirectory, agentPreset: 'plain' })
       const plainAgent = runtime.ctx.agents.get(SessionId(plain.sessionId)) ?? null
       assert.equal(plainAgent !== null, true, 'plain session must be live before collecting its environment')
+      await db.insertInto('channel').values({ id: 'github', name: 'GitHub', enabled: 0, host: null, createdAt: now }).onConflict(oc => oc.column('id').doNothing()).execute()
+      await setting.save({ workerPreset: 'ptc' })
+      const ticketId = 'marker-worker-ticket'
+      await db.ticket.create({ id: ticketId, projectId: p.id, channelId: 'github', title: 'Worker preset check', description: null, status: 'queued', createdAt: now, updatedAt: now, startedAt: null, endedAt: null, prUrl: null, prState: null, ciState: null, paused: 0, prepareError: null })
+      const queuedWorker = await db.worker.queue(ticketId, p.id)
+      await session.create('worker', { sessionId: queuedWorker.id, ticketId, projectId: p.id, directory: p.directory })
+      const workerAgent = await session.activate(queuedWorker.id)
+      assert.equal(runtime.ctx.agentPresets.composedPreset(workerAgent.ctx), 'ptc', 'worker session must inherit the configured preset')
+      const { assembleContextFor } = await import('@deepseek-ai/dsh-agent')
+      const workerPrompt = await workerAgent.ctx.systemPrompt.assemble(assembleContextFor(workerAgent))
+      assert.equal(workerPrompt.sections.some(section => section.name === 'supermesh:worker' && section.text.length > 0), true, 'worker session must receive injected supermesh:worker prompt section')
+      assert.equal(workerPrompt.tools.some(tool => tool.name === 'report'), true, 'worker session must receive injected worker tools')
       assert.equal(runtime.ctx.shellEnv.list().some(item => item.key === 'DSH_SUPERMESH_ROLE' && item.contributor === 'supermesh-role'), true, 'the role marker must be declared by the plugin')
       assert.equal(runtime.ctx.shellEnv.collect({ agent: role }).DSH_SUPERMESH_ROLE, 'project', 'role sessions must receive the bot marker')
+      assert.equal(runtime.ctx.shellEnv.collect({ agent: workerAgent }).DSH_SUPERMESH_ROLE, 'worker', 'worker sessions on inherited presets must receive the worker role marker')
       assert.equal(runtime.ctx.shellEnv.collect({ agent: plainAgent }).DSH_SUPERMESH_ROLE, undefined, 'sessions outside the four roles must not receive the bot marker')
       assert.equal(runtime.ctx.shellEnv.collect({}).DSH_SUPERMESH_ROLE, undefined, 'executions without an agent must not receive the bot marker')
     }

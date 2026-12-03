@@ -3,6 +3,7 @@ import type { InferredMode } from '@/types/admission'
 
 export interface Settings {
   models: RoleModels
+  workerPreset: string | null
   administrators: string[]
   inferred: InferredMode
   maxWorkers: number

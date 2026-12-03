@@ -4901,6 +4901,23 @@ async function getApiSupermeshAgentModelCatalog(config) {
 	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
 	return response.json();
 }
+/** @method get */
+async function getApiSupermeshAgentPreset(config) {
+	const response = await fetch("/api/supermesh/agent/preset", { ...config });
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
+}
+/** @method patch */
+async function patchApiSupermeshAgentPreset(body, config) {
+	const response = await fetch("/api/supermesh/agent/preset", {
+		headers: { "Content-Type": "application/json" },
+		method: "PATCH",
+		body: JSON.stringify(body),
+		...config
+	});
+	if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+	return response.json();
+}
 /** @method put */
 async function putApiSupermeshSessionMain(config) {
 	const response = await fetch("/api/supermesh/session/main", {
@@ -6317,6 +6334,7 @@ const keys = {
 		"model",
 		"catalog"
 	],
+	agentPreset: ["agent", "preset"],
 	sessionRole: ["session", "role"],
 	sessionContext: (id) => [
 		"session",
@@ -6355,18 +6373,24 @@ const dicts = {
 		tabTriggers: "触发",
 		tabChannels: "渠道",
 		tabSettings: "设置",
-		settingDescription: "管理全渠道管理员、Git 项目与运行参数。",
+		settingDescription: "管理管理员、项目范围、智能体与运行参数。",
 		settingNavigation: "设置分类",
 		settingGeneral: "通用设置",
-		settingGeneralDescription: "统一管理所有渠道共用的管理员白名单。",
-		settingAdministrators: "管理员登录名",
-		settingAdministratorsHelp: "填写人类管理员的平台登录名，以逗号或空格分隔，最多 100 个。此白名单全渠道共用，只需配置一次；不要填写 bot 账号、显示名称或 URL，也不需要 Token。只有白名单中的人类可以通过新话题或 @bot 评论首次派工；留空阻止新派工，已有任务仍接收人类跟进。",
-		settingAdministratorsInvalid: "请填写有效的平台登录名，不要填写 @、显示名称或 URL；最多 100 个。",
-		settingInferred: "未 @ bot 的消息",
-		settingInferredHelp: "没 @ bot 的 issue 和评论只能是 inferred 候选。只记录：不进流程，只留在触发时间线；只分诊（默认）：进流程做分诊，但建票会被拒绝；允许建票：候选也能开票派工。要开工仍然以人明确 @ bot 最可靠。",
+		settingGeneralDescription: "配置管理员白名单、触发策略与会话归档。",
+		settingAdministrators: "管理员",
+		settingAdministratorsHelp: "仅名单内的人类账号可触发新任务，留空则暂停新派工。",
+		settingAdministratorsAdd: "添加",
+		settingAdministratorsPlaceholder: "输入登录名，回车确认",
+		settingAdministratorsInvalid: "请输入有效的平台登录名（不含 @、空格或 URL），最多 100 个。",
+		settingAdministratorsRemove: "移除 {name}",
+		settingInferred: "非提及消息策略",
+		settingInferredHelp: "收到未 @ bot 的评论或 Issue 时的处理方式。",
 		settingInferredOff: "只记录",
+		settingInferredOffDesc: "仅保留在触发时间线，不进入流程",
 		settingInferredObserve: "只分诊",
+		settingInferredObserveDesc: "进入流程分诊，但不自动建票",
 		settingInferredAuto: "允许建票",
+		settingInferredAutoDesc: "允许作为候选自动开票派工",
 		settingGeneralSaveFailed: "通用设置保存失败，请重试。",
 		settingSaveFailed: "设置保存失败，请重试。",
 		settingAddRepository: "新增仓库",
@@ -6381,14 +6405,13 @@ const dicts = {
 		settingRepositoryAddFailed: "新增仓库失败，请检查地址和访问权限。",
 		settingCancel: "取消",
 		settingExecution: "执行与合并",
-		settingExecutionDescription: "配置 Worker 并发、后台时限与 PR 自动合并条件。",
+		settingExecutionDescription: "控制执行并发、后台时限与 PR 自动合并策略。",
 		settingDelivery: "消息投递",
-		settingDeliveryDescription: "配置投递失败阈值与重试退避，不将受阻消息混入待处理。",
+		settingDeliveryDescription: "控制投递失败阈值与指数退避重试上限。",
 		settingUnsaved: "有未保存的修改",
 		settingProjects: "项目范围",
-		settingPreview: "保存的参数会用于后续运行。",
-		settingProjectsDescription: "管理已关联 Git remote 的工作区及项目启停。",
-		settingSelectProject: "选择项目 {name}",
+		settingProjectsDescription: "管理已关联 Git 仓库的工作区，开启后接收对应项目事件。",
+		settingSelectProject: "启用项目 {name}",
 		settingOpenSession: "打开会话",
 		settingOpenRepository: "打开仓库",
 		settingEnabledCount: "已启用 {enabled} / {total}",
@@ -6407,59 +6430,79 @@ const dicts = {
 		settingCollectionReasonInvalidResponse: "响应格式异常",
 		settingCollectionReasonRemoteRejected: "远端拒绝请求",
 		settingCollectionReasonTransport: "网络或传输失败",
-		settingRefresh: "刷新项目列表",
-		settingSearchProjects: "搜索名称或远程仓库",
+		settingRefresh: "刷新",
+		settingSearchProjects: "搜索项目或仓库",
 		settingLastSynced: "最近刷新",
 		settingNoMatchingProjects: "没有匹配的项目",
 		settingNoMatchingProjectsHelp: "尝试其他关键词，或清除搜索。",
 		settingNoProjects: "还没有 Git 项目",
-		settingNoProjectsHelp: "添加已配置 remote 的 Git 工作区后，刷新以发现项目。",
+		settingNoProjectsHelp: "添加已配置 remote 的 Git 工作区后刷新即可发现。",
 		settingClearSearch: "清除搜索",
 		settingAgents: "智能体",
-		settingAgentsHelp: "为每个代理指定使用的模型；列表来自官方模型目录，未指定时沿用部署默认模型。",
+		settingAgentsHelp: "为各角色指定模型与推理等级；执行会话可自由选择继承的 DSH 预设。",
 		settingAgentsLoading: "正在加载模型目录…",
-		settingAgentsEmpty: "当前没有可用模型，请先在设置 → 模型 中配置提供商。",
-		settingAgentsSelect: "选择模型",
-		settingAgentsUnset: "沿用默认",
-		settingAgentsFailed: "保存失败，请检查模型目录后重试。",
+		settingAgentsEmpty: "当前没有可用模型，请先在 DSH 设置 → 模型中配置提供商。",
+		settingAgentsFailed: "保存失败，请重试。",
 		settingAgentsMain: "主编排",
-		settingAgentsManager: "Manager",
+		settingAgentsMainDesc: "统筹跨项目话题分诊与人工沟通",
 		settingAgentsProject: "项目编排",
-		settingAgentsWorker: "Worker",
-		settingAgentsSupervisor: "Supervisor",
-		settingAgentsModel: "模型",
-		settingAgentsEffort: "推理强度（可选）",
-		settingAgentsEffortDefault: "模型默认",
+		settingAgentsProjectDesc: "按仓库管理任务、派工与进度跟进",
+		settingAgentsSupervisor: "临时协调者",
+		settingAgentsSupervisorDesc: "跨项目多任务联合推进与依赖协调",
+		settingAgentsWorker: "执行会话",
+		settingAgentsWorkerDesc: "在独立 worktree 中编码、测试并提交 PR",
 		settingAgentsDefault: "DSH 当前默认：{model}",
 		settingAgentsDefaultUnavailable: "DSH 默认模型暂不可用",
-		settingAgentsCatalogError: "无法加载官方模型目录：{error}",
+		settingAgentsCatalogError: "无法加载模型目录：{error}",
+		settingWorkerPreset: "继承预设",
+		settingWorkerPresetDefaultTag: "默认",
+		settingWorkerPresetDefault: "沿用默认（{name}）",
+		settingWorkerPresetDefaultDesc: "跟随 DSH 全局默认预设",
+		settingWorkerPresetFailed: "预设保存失败，请重试。",
+		settingWorkerPresetBroken: "加载失败",
+		modelProviderAccount: "DeepSeek 账号",
+		modelTriggerFallback: "请选择模型",
+		modelTriggerLoading: "正在加载模型…",
+		modelTriggerAria: "选择模型，当前 {model}",
+		modelTriggerAriaEffort: "选择模型，当前 {model}，推理等级 {effort}",
+		modelMenuAria: "模型与推理等级",
+		modelMenuModel: "模型",
+		modelMenuEffort: "推理等级",
+		modelEffortDefault: "Default",
+		modelStatusLoading: "正在刷新模型列表…",
+		modelSearchPlaceholder: "搜索模型…",
+		modelSearchClear: "清除搜索",
+		modelSearchEmpty: "没有匹配的模型。",
+		modelEmpty: "暂无可用模型",
+		modelEmptyEfforts: "当前模型未提供推理等级。",
+		modelRetry: "重新加载",
+		modelGroupFailed: "{name} 加载失败：{message}",
 		settingAutoArchiveWorkers: "自动清理会话",
-		settingAutoArchiveWorkersHelp: "任务完成后自动归档执行会话，会话仍可在归档中查看，对应工作树按官方规则保留或清理。",
+		settingAutoArchiveWorkersHelp: "任务完成后自动归档执行会话，工作树按官方规则清理。",
 		settingAutoMerge: "自动合并 PR",
-		settingAutoMergeHelp: "默认关闭。开启后遵守任务和仓库指令，针对当前 HEAD 在平台开启自动合并；新增与删除行数总和须严格小于上限。条件失效时撤销自动合并。合并使用你默认登录的 gh 账号，发布仍使用渠道机器人身份。",
+		settingAutoMergeHelp: "满足改动上限时，使用默认 gh 账号为当前 HEAD 开启平台自动合并。",
 		settingMaxWorkers: "Worker 并发上限",
-		settingMaxWorkersHelp: "默认 10 个，超出时排队。另留一个槽位处理人工消息与状态查询。",
+		settingMaxWorkersHelp: "同时运行的执行会话数量上限，超出后自动排队。",
 		settingBackgroundLimit: "后台工作时限",
-		settingBackgroundLimitHelp: "后台工作到达时限后应停止，并将任务退回等待状态。",
-		settingAutoMergeLines: "自动合并改动上限",
-		settingAutoMergeLinesHelp: "新增与删除行数合计须严格小于此值；仅在自动合并开启时适用。",
+		settingBackgroundLimitHelp: "后台任务达到时限后自动停止并退回等待。",
+		settingAutoMergeLines: "改动行数上限",
+		settingAutoMergeLinesHelp: "新增与删除行数总和须严格小于此值。",
 		settingDeliveryAttempts: "投递失败次数上限",
-		settingDeliveryAttemptsHelp: "连续失败达到此次数后标记为投递受阻，与待处理消息分开统计。",
+		settingDeliveryAttemptsHelp: "连续失败达到此次数后标记为投递受阻。",
 		settingRetryCeiling: "投递重试间隔上限",
-		settingRetryCeilingHelp: "失败后从 2 秒开始指数退避，重试间隔最多增长到此值。",
+		settingRetryCeilingHelp: "失败后从 2 秒起指数退避，最高不超过此间隔。",
 		settingWorkersUnit: "个",
 		settingMinutesUnit: "分钟",
 		settingLinesUnit: "行",
 		settingAttemptsUnit: "次",
 		settingSecondsUnit: "秒",
 		settingRange: "范围 {min}–{max}",
-		settingPersistenceOnly: "保存当前分类的参数，后续调度与投递使用新配置。",
 		settingDiscard: "撤销修改",
 		settingSave: "保存参数",
-		settingInvalid: "请将所有数值填写为允许范围内的整数。",
-		settingSaved: "当前分类的参数已保存。",
-		settingRefreshed: "项目列表已刷新，原有启停选择已保留。",
-		settingProjectSaved: "项目范围已保存。",
+		settingInvalid: "请填写允许范围内的整数。",
+		settingSaved: "已保存。",
+		settingRefreshed: "项目列表已刷新。",
+		settingProjectSaved: "项目状态已更新。",
 		channelDescription: "连接代码托管与协作平台，统一接收事件并派发任务。",
 		channelSingleAccount: "每个渠道仅配置一个全局账号，所有关联项目共用。",
 		channelGithubDescription: "接收 GitHub Issue、PR 与评论，通过专属 bot 账号协作。",
@@ -6531,6 +6574,7 @@ const dicts = {
 		channelSaving: "保存中…",
 		channelSaved: "配置已保存。",
 		channelGitlabSaved: "配置已保存。",
+		channelGitlabAuthRejected: "凭据被拒绝（401）。请检查 Token 是否有效、是否过期，并确认站点地址是否正确。",
 		channelSaveFailed: "保存失败，请检查站点、账号、提交身份与凭据后重试。",
 		channelListenerEnabled: "开启监听",
 		channelGitlabTokenDescription: "通过所选 GitLab 站点验证 Token 和实际账号；凭据保存到宿主凭据服务，不会回显。",
@@ -6810,18 +6854,24 @@ const dicts = {
 		tabTriggers: "Triggers",
 		tabChannels: "Channels",
 		tabSettings: "Settings",
-		settingDescription: "Manage shared channel administrators, Git projects, and runtime parameters.",
+		settingDescription: "Manage administrators, project scope, agents, and runtime limits.",
 		settingNavigation: "Settings categories",
-		settingGeneral: "General settings",
-		settingGeneralDescription: "Manage one administrator allowlist shared by all channels.",
-		settingAdministrators: "Administrator usernames",
-		settingAdministratorsHelp: "Enter human administrator platform usernames separated by commas or spaces, up to 100. Configure this shared allowlist once for all channels. Do not enter bot accounts, display names, or URLs; no token is required. Only listed humans can start tasks through new topics or @bot comments. An empty list blocks new tasks; existing tasks still receive human follow-ups.",
-		settingAdministratorsInvalid: "Enter valid platform usernames, not @mentions, display names, or URLs; up to 100.",
-		settingInferred: "Messages that do not mention the bot",
-		settingInferredHelp: "An issue or comment that does not mention the bot is only an inferred candidate. Record only: it never enters the flow and stays on the trigger timeline. Triage only (default): it enters for triage, but ticket creation is refused. Allow tickets: a candidate may start work. Mentioning the bot remains the reliable way to start work.",
+		settingGeneral: "General",
+		settingGeneralDescription: "Configure administrator allowlist, trigger rules, and session archiving.",
+		settingAdministrators: "Administrators",
+		settingAdministratorsHelp: "Only listed human accounts can start new tasks; leave empty to pause new dispatches.",
+		settingAdministratorsAdd: "Add",
+		settingAdministratorsPlaceholder: "Username, press Enter",
+		settingAdministratorsInvalid: "Enter valid platform usernames (no @, spaces, or URLs); up to 100.",
+		settingAdministratorsRemove: "Remove {name}",
+		settingInferred: "Unmentioned message policy",
+		settingInferredHelp: "How to handle comments or issues that do not @mention the bot.",
 		settingInferredOff: "Record only",
+		settingInferredOffDesc: "Keep on the trigger timeline without entering the flow",
 		settingInferredObserve: "Triage only",
+		settingInferredObserveDesc: "Enter triage without creating tickets automatically",
 		settingInferredAuto: "Allow tickets",
+		settingInferredAutoDesc: "Allow creating tickets and dispatching work",
 		settingGeneralSaveFailed: "Could not save general settings. Try again.",
 		settingSaveFailed: "Could not save settings. Try again.",
 		settingAddRepository: "Add repository",
@@ -6830,22 +6880,21 @@ const dicts = {
 		settingAddRepositoryHelp: "Enter a GitHub or GitLab remote to clone and create a workspace.",
 		settingAddingRepository: "Adding…",
 		settingRepositoryCreated: "Repository and workspace created",
-		settingRepositoryRefreshFailed: "Repository and workspace created. Refresh failed; use Refresh projects.",
+		settingRepositoryRefreshFailed: "Repository and workspace created. Refresh failed; use Refresh.",
 		settingRepositoryRemoteHelp: "HTTPS and SSH remotes are supported; local paths and embedded credentials are not.",
 		settingRepositoryNameHelp: "Defaults to [platform]/[repository]; you can rename it.",
 		settingRepositoryAddFailed: "Could not add repository; check the remote and access.",
 		settingCancel: "Cancel",
 		settingExecution: "Execution & merging",
-		settingExecutionDescription: "Configure Worker concurrency, background limits, and PR auto-merge conditions.",
+		settingExecutionDescription: "Control worker concurrency, background timeout, and PR auto-merge.",
 		settingDelivery: "Message delivery",
-		settingDeliveryDescription: "Configure failure thresholds and retry backoff. Stalled messages remain separate from pending.",
+		settingDeliveryDescription: "Control delivery failure limits and exponential retry backoff.",
 		settingUnsaved: "Unsaved changes",
-		settingProjects: "Project scope",
-		settingPreview: "Saved settings apply to subsequent runs.",
-		settingProjectsDescription: "Manage Git workspaces with remotes and enable or disable projects.",
-		settingSelectProject: "Select project {name}",
+		settingProjects: "Projects",
+		settingProjectsDescription: "Manage Git workspaces with remotes; enable projects to receive events.",
+		settingSelectProject: "Enable project {name}",
 		settingOpenSession: "Open session",
-		settingOpenRepository: "Open repository",
+		settingOpenRepository: "Open repo",
 		settingEnabledCount: "{enabled} / {total} enabled",
 		settingCollectionOk: "Collecting normally · {time}",
 		settingCollectionFailed: "Collection failed: {reasons} · {time}",
@@ -6862,59 +6911,79 @@ const dicts = {
 		settingCollectionReasonInvalidResponse: "unexpected response",
 		settingCollectionReasonRemoteRejected: "request rejected by the remote",
 		settingCollectionReasonTransport: "network or transport failure",
-		settingRefresh: "Refresh projects",
-		settingSearchProjects: "Search names or remote repositories",
+		settingRefresh: "Refresh",
+		settingSearchProjects: "Search projects or repos",
 		settingLastSynced: "Last refreshed",
 		settingNoMatchingProjects: "No matching projects",
 		settingNoMatchingProjectsHelp: "Try another keyword or clear the search.",
 		settingNoProjects: "No Git projects yet",
-		settingNoProjectsHelp: "Add a Git workspace with a configured remote, then refresh to discover it.",
+		settingNoProjectsHelp: "Add a Git workspace with a configured remote, then refresh.",
 		settingClearSearch: "Clear search",
 		settingAgents: "Agents",
-		settingAgentsHelp: "Pick the model each agent runs; options come from the official model catalog, and an unset agent keeps the deployment default.",
-		settingAgentsLoading: "Loading the model catalog…",
-		settingAgentsEmpty: "No model is available; configure a provider under Settings → Models first.",
-		settingAgentsSelect: "Select model",
-		settingAgentsUnset: "Use default",
-		settingAgentsFailed: "Save failed; check the model catalog and retry.",
+		settingAgentsHelp: "Choose the model and effort for each role, and the DSH preset inherited by workers.",
+		settingAgentsLoading: "Loading model catalog…",
+		settingAgentsEmpty: "No models available; configure a provider in DSH Settings → Models first.",
+		settingAgentsFailed: "Save failed. Try again.",
 		settingAgentsMain: "Main orchestrator",
-		settingAgentsManager: "Manager",
+		settingAgentsMainDesc: "Triages cross-project topics and communicates with humans",
 		settingAgentsProject: "Project orchestrator",
-		settingAgentsWorker: "Worker",
+		settingAgentsProjectDesc: "Manages tickets, worker dispatch, and delivery per repo",
 		settingAgentsSupervisor: "Supervisor",
-		settingAgentsModel: "Model",
-		settingAgentsEffort: "Reasoning effort (optional)",
-		settingAgentsEffortDefault: "Model default",
+		settingAgentsSupervisorDesc: "Coordinates multi-ticket work and dependencies across repos",
+		settingAgentsWorker: "Worker",
+		settingAgentsWorkerDesc: "Writes code, runs checks, and opens PRs in an isolated worktree",
 		settingAgentsDefault: "DSH default: {model}",
 		settingAgentsDefaultUnavailable: "DSH default model unavailable",
-		settingAgentsCatalogError: "The official model catalog is unavailable: {error}",
+		settingAgentsCatalogError: "Model catalog unavailable: {error}",
+		settingWorkerPreset: "Inherited preset",
+		settingWorkerPresetDefaultTag: "Default",
+		settingWorkerPresetDefault: "Use default ({name})",
+		settingWorkerPresetDefaultDesc: "Follow the global DSH default preset",
+		settingWorkerPresetFailed: "Could not save preset. Try again.",
+		settingWorkerPresetBroken: "Failed to load",
+		modelProviderAccount: "DeepSeek Account",
+		modelTriggerFallback: "Select model",
+		modelTriggerLoading: "Loading models…",
+		modelTriggerAria: "Select model, current {model}",
+		modelTriggerAriaEffort: "Select model, current {model}, reasoning effort {effort}",
+		modelMenuAria: "Model and reasoning effort",
+		modelMenuModel: "Model",
+		modelMenuEffort: "Effort",
+		modelEffortDefault: "Default",
+		modelStatusLoading: "Refreshing model list…",
+		modelSearchPlaceholder: "Search models…",
+		modelSearchClear: "Clear search",
+		modelSearchEmpty: "No matching models.",
+		modelEmpty: "No models available.",
+		modelEmptyEfforts: "This model provides no reasoning effort levels.",
+		modelRetry: "Reload",
+		modelGroupFailed: "{name} failed to load: {message}",
 		settingAutoArchiveWorkers: "Auto-archive sessions",
-		settingAutoArchiveWorkersHelp: "Archive the worker session once its task completes. Archived sessions stay readable, and the worktree follows the official retention rules.",
-		settingAutoMerge: "Automatically merge PRs",
-		settingAutoMergeHelp: "Off by default. Follow task and repository instructions and enable platform auto-merge for the current HEAD only when total added and removed lines are strictly below the limit. Cancel auto-merge if conditions stop holding. Merging uses your default gh login; publishing still uses the channel bot identity.",
-		settingMaxWorkers: "Concurrent Workers",
-		settingMaxWorkersHelp: "Defaults to 10 Workers; additional work queues. One extra slot remains for human messages and status queries.",
-		settingBackgroundLimit: "Background work limit",
-		settingBackgroundLimitHelp: "Background work should stop at this limit and return the task to waiting.",
-		settingAutoMergeLines: "Automatic merge change limit",
-		settingAutoMergeLinesHelp: "Total added and removed lines must be strictly below this limit. Applies only when automatic merging is enabled.",
-		settingDeliveryAttempts: "Delivery failure limit",
-		settingDeliveryAttemptsHelp: "After this many consecutive failures, mark delivery as stalled, separately from pending messages.",
-		settingRetryCeiling: "Maximum retry interval",
-		settingRetryCeilingHelp: "Retry with exponential backoff starting at 2 seconds, capped at this interval.",
+		settingAutoArchiveWorkersHelp: "Archive worker sessions on completion; worktrees follow official cleanup rules.",
+		settingAutoMerge: "Auto-merge PRs",
+		settingAutoMergeHelp: "Enable platform auto-merge via your default gh account when diff size is within limit.",
+		settingMaxWorkers: "Concurrent workers",
+		settingMaxWorkersHelp: "Maximum workers running simultaneously; extra tasks queue.",
+		settingBackgroundLimit: "Background timeout",
+		settingBackgroundLimitHelp: "Stop background work after this limit and return the task to waiting.",
+		settingAutoMergeLines: "Max changed lines",
+		settingAutoMergeLinesHelp: "Total added and removed lines must stay strictly below this limit.",
+		settingDeliveryAttempts: "Max delivery attempts",
+		settingDeliveryAttemptsHelp: "Mark delivery as stalled after this many consecutive failures.",
+		settingRetryCeiling: "Max retry interval",
+		settingRetryCeilingHelp: "Exponential backoff starts at 2 seconds and caps at this interval.",
 		settingWorkersUnit: "workers",
-		settingMinutesUnit: "minutes",
+		settingMinutesUnit: "min",
 		settingLinesUnit: "lines",
-		settingAttemptsUnit: "attempts",
-		settingSecondsUnit: "seconds",
+		settingAttemptsUnit: "tries",
+		settingSecondsUnit: "sec",
 		settingRange: "Range {min}–{max}",
-		settingPersistenceOnly: "Save this category. Subsequent scheduling and delivery use the updated settings.",
-		settingDiscard: "Discard changes",
-		settingSave: "Save parameters",
-		settingInvalid: "Enter whole numbers within the allowed ranges for all numeric fields.",
-		settingSaved: "Settings in this category saved.",
-		settingRefreshed: "Projects refreshed. Existing enabled and disabled choices were preserved.",
-		settingProjectSaved: "Project scope saved.",
+		settingDiscard: "Discard",
+		settingSave: "Save",
+		settingInvalid: "Enter whole numbers within the allowed ranges.",
+		settingSaved: "Saved.",
+		settingRefreshed: "Projects refreshed.",
+		settingProjectSaved: "Project updated.",
 		channelDescription: "Connect code hosting and collaboration platforms to receive events and dispatch tasks.",
 		channelSingleAccount: "Each channel has one global account shared by all linked projects.",
 		channelGithubDescription: "Receive GitHub issues, pull requests, and comments using a dedicated bot account.",
@@ -6986,6 +7055,7 @@ const dicts = {
 		channelSaving: "Saving…",
 		channelSaved: "Configuration saved.",
 		channelGitlabSaved: "Configuration saved.",
+		channelGitlabAuthRejected: "The credential was rejected (401). Check that the token is valid and unexpired, and that the site is correct.",
 		channelSaveFailed: "Saving failed. Check the host, account, commit identity and credentials, then retry.",
 		channelListenerEnabled: "Enable listening",
 		channelGitlabTokenDescription: "Verify the token and actual account against the selected GitLab instance. Host credentials are never returned to the page.",
@@ -7275,7 +7345,7 @@ function Else(props) {
 	const { children, as, ...rest } = props;
 	return Object.keys(props).includes("cond") ? wrapper(If, props, children) : wrapper(as, rest, children);
 }
-function Switch$2(props) {
+function Switch$3(props) {
 	const { as, value, children, ...rest } = props;
 	const isUseValue = props.value !== void 0;
 	let matchingCase;
@@ -7395,7 +7465,7 @@ function FeishuDetail() {
 	if ($[0] === Symbol.for("react.memo_cache_sentinel")) {
 		t0 = {
 			queryKey: keys.channel,
-			queryFn: _temp$29,
+			queryFn: _temp$30,
 			staleTime: 0,
 			gcTime: 0,
 			refetchOnMount: "always"
@@ -7405,7 +7475,7 @@ function FeishuDetail() {
 	const { data: channels, error } = useQuery(t0);
 	let t1;
 	if ($[1] !== channels) {
-		t1 = channels?.find(_temp2$18)?.name;
+		t1 = channels?.find(_temp2$20)?.name;
 		$[1] = channels;
 		$[2] = t1;
 	} else t1 = $[2];
@@ -7476,10 +7546,10 @@ function FeishuDetail() {
 	} else t9 = $[18];
 	return t9;
 }
-function _temp2$18(channel) {
+function _temp2$20(channel) {
 	return channel.id === "feishu";
 }
-function _temp$29() {
+function _temp$30() {
 	return getApiSupermeshChannel();
 }
 // src/client/pages/channel/detail/components/admission.tsx
@@ -7492,7 +7562,7 @@ function AdmissionNotice(t0) {
 	if ($[0] === Symbol.for("react.memo_cache_sentinel")) {
 		t1 = {
 			queryKey: keys.setting,
-			queryFn: _temp$28
+			queryFn: _temp$29
 		};
 		$[0] = t1;
 	} else t1 = $[0];
@@ -7548,7 +7618,7 @@ function AdmissionNotice(t0) {
 	} else t4 = $[11];
 	return t4;
 }
-function _temp$28() {
+function _temp$29() {
 	return getApiSupermeshSetting();
 }
 // src/client/pages/channel/detail/components/section.tsx
@@ -8172,6 +8242,9 @@ function GithubDetail() {
 	] });
 }
 // src/client/pages/channel/detail/components/gitlab.tsx
+function credentialRejected(error) {
+	return error instanceof Error && error.message.includes("channel_auth_failed");
+}
 function GitlabDetail() {
 	const { t } = useTranslation();
 	const client = useQueryClient();
@@ -8244,8 +8317,8 @@ function GitlabDetail() {
 			if (lifetime.current.signal.aborted) return;
 			reset(saved_0);
 			setNotice(t("channelGitlabSaved"));
-		} catch {
-			if (!lifetime.current.signal.aborted) setNotice(t("channelSaveFailed"));
+		} catch (error) {
+			if (!lifetime.current.signal.aborted) setNotice(t(credentialRejected(error) ? "channelGitlabAuthRejected" : "channelSaveFailed"));
 		} finally {
 			savingRequest.current = false;
 			if (!lifetime.current.signal.aborted) setSaving(false);
@@ -8563,7 +8636,7 @@ function ChannelDetail() {
 	const $ = (0, import_dist.c)(21);
 	const { t } = useTranslation();
 	const { go } = useActions();
-	const kind = useStore(_temp$27);
+	const kind = useStore(_temp$28);
 	let t0;
 	if ($[0] === Symbol.for("react.memo_cache_sentinel")) {
 		t0 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ArrowLeftIcon, {
@@ -8641,7 +8714,7 @@ function ChannelDetail() {
 	} else t8 = $[14];
 	let t9;
 	if ($[15] !== kind || $[16] !== t8) {
-		t9 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(Switch$2, {
+		t9 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(Switch$3, {
 			value: kind,
 			children: [
 				t4,
@@ -8666,7 +8739,7 @@ function ChannelDetail() {
 	} else t10 = $[20];
 	return t10;
 }
-function _temp$27(state) {
+function _temp$28(state) {
 	return state.channel.selected;
 }
 // src/client/pages/channel/components/card.tsx
@@ -8679,7 +8752,7 @@ function Card(t0) {
 	if ($[0] === Symbol.for("react.memo_cache_sentinel")) {
 		t1 = {
 			queryKey: keys.channel,
-			queryFn: _temp$26
+			queryFn: _temp$27
 		};
 		$[0] = t1;
 	} else t1 = $[0];
@@ -8884,7 +8957,7 @@ function Card(t0) {
 	} else t19 = $[59];
 	return t19;
 }
-function _temp$26() {
+function _temp$27() {
 	return getApiSupermeshChannel();
 }
 // src/client/pages/channel/page.tsx
@@ -59522,7 +59595,7 @@ function ActivityCard(t0) {
 	if ($[0] === Symbol.for("react.memo_cache_sentinel")) {
 		t1 = {
 			queryKey: keys.trigger,
-			queryFn: _temp$25,
+			queryFn: _temp$26,
 			refetchInterval: 3e4
 		};
 		$[0] = t1;
@@ -59540,7 +59613,7 @@ function ActivityCard(t0) {
 		} else t5 = $[5];
 		const recent = (triggers ?? []).filter(t5);
 		t2 = recent.length;
-		t3 = recent.filter(_temp2$17).length;
+		t3 = recent.filter(_temp2$19).length;
 		let t6;
 		if ($[6] === Symbol.for("react.memo_cache_sentinel")) {
 			t6 = (trigger_1) => Date.parse(trigger_1.at) >= now - 36e5;
@@ -59666,10 +59739,10 @@ function ActivityCard(t0) {
 	} else t12 = $[32];
 	return t12;
 }
-function _temp2$17(trigger_0) {
+function _temp2$19(trigger_0) {
 	return !trigger_0.mentioned;
 }
-function _temp$25() {
+function _temp$26() {
 	return getApiSupermeshTrigger();
 }
 // src/client/pages/overview/components/ask-card.tsx
@@ -59681,7 +59754,7 @@ function AskCard() {
 	if ($[0] === Symbol.for("react.memo_cache_sentinel")) {
 		t0 = {
 			queryKey: keys.pending,
-			queryFn: _temp$24,
+			queryFn: _temp$25,
 			refetchInterval: 15e3
 		};
 		$[0] = t0;
@@ -59690,7 +59763,7 @@ function AskCard() {
 	let t1;
 	if ($[1] !== client) {
 		t1 = {
-			mutationFn: _temp2$16,
+			mutationFn: _temp2$18,
 			onSettled: () => client.invalidateQueries({ queryKey: keys.pending })
 		};
 		$[1] = client;
@@ -59706,7 +59779,7 @@ function AskCard() {
 	if ($[3] !== answer || $[4] !== failure || $[5] !== openThread || $[6] !== pending || $[7] !== pendingError) {
 		t6 = Symbol.for("react.early_return_sentinel");
 		bb0: {
-			const asks = pending?.filter(_temp3$10) ?? [];
+			const asks = pending?.filter(_temp3$11) ?? [];
 			let t7;
 			if ($[13] !== answer) {
 				t7 = (id, text) => {
@@ -59840,13 +59913,13 @@ function AskCard() {
 	} else t9 = $[30];
 	return t9;
 }
-function _temp3$10(message) {
+function _temp3$11(message) {
 	return message.kind === "ask";
 }
-function _temp2$16(input) {
+function _temp2$18(input) {
 	return postApiSupermeshAskIdAnswer({ id: encodeURIComponent(input.id) }, { answer: input.answer });
 }
-function _temp$24() {
+function _temp$25() {
 	return getApiSupermeshPending();
 }
 // src/client/pages/overview/components/channel-tile.tsx
@@ -59944,7 +60017,7 @@ function ChannelCard(t0) {
 	if ($[0] === Symbol.for("react.memo_cache_sentinel")) {
 		t1 = {
 			queryKey: keys.channel,
-			queryFn: _temp$23
+			queryFn: _temp$24
 		};
 		$[0] = t1;
 	} else t1 = $[0];
@@ -59957,14 +60030,14 @@ function ChannelCard(t0) {
 	let t6;
 	let t7;
 	if ($[1] !== channels || $[2] !== error || $[3] !== isLoading || $[4] !== onMore || $[5] !== t) {
-		const items = (channels ?? []).map(_temp2$15);
+		const items = (channels ?? []).map(_temp2$17);
 		T0 = SummaryCard;
 		if ($[13] !== t) {
 			t2 = t("overviewChannels");
 			$[13] = t;
 			$[14] = t2;
 		} else t2 = $[14];
-		t3 = `${items.filter(_temp3$9).length}/${items.length}`;
+		t3 = `${items.filter(_temp3$10).length}/${items.length}`;
 		if ($[15] === Symbol.for("react.memo_cache_sentinel")) {
 			t4 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ChannelsIcon, {
 				width: 18,
@@ -60059,17 +60132,17 @@ function ChannelCard(t0) {
 function _temp4$6(channel_1) {
 	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ChannelTile, { channel: channel_1 }, channel_1.name);
 }
-function _temp3$9(channel_0) {
+function _temp3$10(channel_0) {
 	return channel_0.connected;
 }
-function _temp2$15(channel) {
+function _temp2$17(channel) {
 	return {
 		kind: channel.kind,
 		name: channel.name,
 		connected: channel.status === "online"
 	};
 }
-function _temp$23() {
+function _temp$24() {
 	return getApiSupermeshChannel();
 }
 // src/client/pages/overview/components/task-chart.tsx
@@ -60092,7 +60165,7 @@ function TaskChart(t0) {
 	} else t1 = $[2];
 	let t2;
 	if ($[5] !== segments) {
-		t2 = segments.some(_temp$22) ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(import_lib.ResponsiveContainer, {
+		t2 = segments.some(_temp$23) ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(import_lib.ResponsiveContainer, {
 			width: "100%",
 			height: "100%",
 			minWidth: 0,
@@ -60113,7 +60186,7 @@ function TaskChart(t0) {
 					cornerRadius: 4,
 					stroke: "none",
 					isAnimationActive: false,
-					children: segments.map(_temp2$14)
+					children: segments.map(_temp2$16)
 				})
 			})
 		}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)("svg", {
@@ -60147,10 +60220,10 @@ function TaskChart(t0) {
 	} else t3 = $[9];
 	return t3;
 }
-function _temp2$14(segment_0) {
+function _temp2$16(segment_0) {
 	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(import_lib.Cell, { fill: segment_0.color }, segment_0.name);
 }
-function _temp$22(segment_1) {
+function _temp$23(segment_1) {
 	return segment_1.value > 0;
 }
 // src/client/pages/overview/components/task-card.tsx
@@ -60640,7 +60713,7 @@ function GraphCanvas(t0) {
 	const { t } = useTranslation();
 	const ctx = useDshContext();
 	const { zoomGraph, panGraph, resetGraph, selectAgent, openTicket } = useActions();
-	const { zoom, x, y, selectedId } = useStore(_temp$21);
+	const { zoom, x, y, selectedId } = useStore(_temp$22);
 	const drag = (0, react.useRef)(null);
 	const [fit, setFit] = (0, react.useState)(false);
 	let t1;
@@ -60688,8 +60761,8 @@ function GraphCanvas(t0) {
 					const members = nodes.filter((node_0) => group.nodeIds.includes(node_0.id));
 					if (!members.length) return [];
 					const inset = 16 + index * 6;
-					const x_0 = Math.min(...members.map(_temp2$13)) - inset;
-					const y_0 = Math.min(...members.map(_temp3$8)) - 12 - index * 6;
+					const x_0 = Math.min(...members.map(_temp2$15)) - inset;
+					const y_0 = Math.min(...members.map(_temp3$9)) - 12 - index * 6;
 					return [{
 						...group,
 						x: x_0,
@@ -61197,13 +61270,13 @@ function _temp5$4(node_4) {
 function _temp4$5(node_3) {
 	return node_3.x;
 }
-function _temp3$8(node_2) {
+function _temp3$9(node_2) {
 	return node_2.y;
 }
-function _temp2$13(node_1) {
+function _temp2$15(node_1) {
 	return node_1.x;
 }
-function _temp$21(state) {
+function _temp$22(state) {
 	return state.graph;
 }
 // src/client/pages/overview/components/graph.tsx
@@ -61214,7 +61287,7 @@ function Graph() {
 	if ($[0] === Symbol.for("react.memo_cache_sentinel")) {
 		t0 = {
 			queryKey: keys.node,
-			queryFn: _temp$20,
+			queryFn: _temp$21,
 			refetchInterval: 15e3
 		};
 		$[0] = t0;
@@ -61224,7 +61297,7 @@ function Graph() {
 	if ($[1] === Symbol.for("react.memo_cache_sentinel")) {
 		t1 = {
 			queryKey: keys.edge,
-			queryFn: _temp2$12,
+			queryFn: _temp2$14,
 			refetchInterval: 15e3
 		};
 		$[1] = t1;
@@ -61234,7 +61307,7 @@ function Graph() {
 	if ($[2] === Symbol.for("react.memo_cache_sentinel")) {
 		t2 = {
 			queryKey: keys.group,
-			queryFn: _temp3$7,
+			queryFn: _temp3$8,
 			refetchInterval: 15e3
 		};
 		$[2] = t2;
@@ -61355,13 +61428,13 @@ function _temp4$4(edge) {
 		kind: edge.kind === "dependency" ? "dependency" : edge.kind === "association" ? "association" : "flow"
 	};
 }
-function _temp3$7() {
+function _temp3$8() {
 	return getApiSupermeshGroup();
 }
-function _temp2$12() {
+function _temp2$14() {
 	return getApiSupermeshEdge();
 }
-function _temp$20() {
+function _temp$21() {
 	return getApiSupermeshNode();
 }
 // src/client/pages/overview/components/status-tag.tsx
@@ -61372,7 +61445,7 @@ function StatusTag() {
 	if ($[0] === Symbol.for("react.memo_cache_sentinel")) {
 		t0 = {
 			queryKey: keys.status,
-			queryFn: _temp$19,
+			queryFn: _temp$20,
 			refetchInterval: 1e4
 		};
 		$[0] = t0;
@@ -61440,7 +61513,7 @@ function StatusTag() {
 	} else t6 = $[16];
 	return t6;
 }
-function _temp$19() {
+function _temp$20() {
 	return getApiSupermeshStatus();
 }
 // src/client/pages/ticket/components/row.tsx
@@ -61459,7 +61532,7 @@ function Row$1(t0) {
 			$[4] = t2;
 		} else t2 = $[4];
 		const sessions = nodes.filter(t2);
-		t1 = sessions.find(_temp$18) ?? sessions.at(-1);
+		t1 = sessions.find(_temp$19) ?? sessions.at(-1);
 		$[0] = nodes;
 		$[1] = task.id;
 		$[2] = t1;
@@ -61545,7 +61618,7 @@ function Row$1(t0) {
 				$[45] = t13;
 			} else t13 = $[45];
 			const ticketSubscriptions = subscriptions.filter(t13);
-			t12 = triggers.filter((trigger) => ticketSubscriptions.some((subscription_0) => subscription_0.threadId === trigger.threadId)).toSorted(_temp2$11);
+			t12 = triggers.filter((trigger) => ticketSubscriptions.some((subscription_0) => subscription_0.threadId === trigger.threadId)).toSorted(_temp2$13);
 			$[40] = subscriptions;
 			$[41] = task.id;
 			$[42] = triggers;
@@ -61814,10 +61887,10 @@ function Row$1(t0) {
 	} else t24 = $[111];
 	return t24;
 }
-function _temp2$11(a, b) {
+function _temp2$13(a, b) {
 	return b.at.localeCompare(a.at);
 }
-function _temp$18(node_0) {
+function _temp$19(node_0) {
 	return node_0.status === "running";
 }
 // src/client/pages/overview/components/task-list.tsx
@@ -61828,7 +61901,7 @@ function TaskList() {
 	if ($[0] === Symbol.for("react.memo_cache_sentinel")) {
 		t0 = {
 			queryKey: keys.ticketPage(1, 5),
-			queryFn: _temp$17
+			queryFn: _temp$18
 		};
 		$[0] = t0;
 	} else t0 = $[0];
@@ -61837,7 +61910,7 @@ function TaskList() {
 	if ($[1] === Symbol.for("react.memo_cache_sentinel")) {
 		t1 = {
 			queryKey: keys.node,
-			queryFn: _temp2$10,
+			queryFn: _temp2$12,
 			refetchInterval: 15e3
 		};
 		$[1] = t1;
@@ -61847,7 +61920,7 @@ function TaskList() {
 	if ($[2] === Symbol.for("react.memo_cache_sentinel")) {
 		t2 = {
 			queryKey: keys.channel,
-			queryFn: _temp3$6
+			queryFn: _temp3$7
 		};
 		$[2] = t2;
 	} else t2 = $[2];
@@ -62014,13 +62087,13 @@ function _temp5$3() {
 function _temp4$3() {
 	return getApiSupermeshTrigger();
 }
-function _temp3$6() {
+function _temp3$7() {
 	return getApiSupermeshChannel();
 }
-function _temp2$10() {
+function _temp2$12() {
 	return getApiSupermeshNode();
 }
-function _temp$17() {
+function _temp$18() {
 	return getApiSupermeshTicket({
 		page: "1",
 		pageSize: "5"
@@ -62031,7 +62104,7 @@ function TaskViewCard() {
 	const $ = (0, import_dist.c)(39);
 	const { t } = useTranslation();
 	const { setOverviewView } = useActions();
-	const view = useStore(_temp$16);
+	const view = useStore(_temp$17);
 	const t0 = (0, react.useId)();
 	let t1;
 	if ($[0] !== t0) {
@@ -62167,7 +62240,7 @@ function TaskViewCard() {
 	} else t20 = $[38];
 	return t20;
 }
-function _temp$16(state) {
+function _temp$17(state) {
 	return state.overview.view;
 }
 // src/client/pages/overview/page.tsx
@@ -62233,30 +62306,681 @@ function Overview() {
 	} else t6 = $[13];
 	return t6;
 }
+// src/client/pages/setting/components/model-select.tsx
+function orderModelProviders(groups) {
+	return [...groups].sort((left, right) => (left.id === "deepseek-account" ? 0 : left.id === "deepseek-official" ? 1 : 2) - (right.id === "deepseek-account" ? 0 : right.id === "deepseek-official" ? 1 : 2));
+}
+function resolveBadgeText(text, isZh) {
+	if (typeof text === "string") return text;
+	return (isZh ? text.zh : text.en) ?? text.en ?? text.zh ?? Object.values(text)[0] ?? "";
+}
+function ModelSelect({ catalog, value, pending, disabled = false, loading = false, error = null, onReload, onSelect }) {
+	const { t } = useTranslation();
+	const isZh = t("modelMenuModel") === "模型";
+	const [open, setOpen] = (0, react.useState)(false);
+	const [pane, setPane] = (0, react.useState)("root");
+	const [query, setQuery] = (0, react.useState)("");
+	const [highlightedIndex, setHighlightedIndex] = (0, react.useState)(null);
+	const [selectionFocus, setSelectionFocus] = (0, react.useState)(false);
+	const rootRef = (0, react.useRef)(null);
+	const triggerRef = (0, react.useRef)(null);
+	const searchRef = (0, react.useRef)(null);
+	const menuRef = (0, react.useRef)(null);
+	const groupsRef = (0, react.useRef)(null);
+	const itemRefs = (0, react.useRef)([]);
+	const id = (0, react.useId)();
+	const anchorName = `--dsh-sm-model-${id.replaceAll(":", "")}`;
+	const current = value ?? (catalog.default.provider && catalog.default.model ? catalog.default : null);
+	const accountProviderName = t("modelProviderAccount");
+	const groups = (0, react.useMemo)(() => orderModelProviders(catalog.groups).map((group) => ({
+		...group,
+		displayName: group.id === "deepseek-account" ? accountProviderName : group.name
+	})), [catalog.groups, accountProviderName]);
+	const choices = (0, react.useMemo)(() => groups.flatMap((group_0) => group_0.models.map((model) => ({
+		group: group_0,
+		model,
+		selection: {
+			provider: group_0.id,
+			model: model.id,
+			...model.reasoning?.defaultEffort === void 0 ? {} : { reasoningEffort: model.reasoning.defaultEffort }
+		}
+	}))), [groups]);
+	const showSearch = choices.length > 4;
+	const filteredGroups = (0, react.useMemo)(() => groups.map((group_1) => ({
+		...group_1,
+		models: (0, _deepseek_ai_dsh_client_ui_primitives.rankByName)(group_1.models, showSearch ? query.trim() : "")
+	})).filter((group_2) => group_2.models.length > 0), [
+		groups,
+		query,
+		showSearch
+	]);
+	const visibleModels = (0, react.useMemo)(() => filteredGroups.flatMap((group_3) => group_3.models.map((model_0) => ({
+		provider: group_3.id,
+		model: model_0.id,
+		...model_0.reasoning?.defaultEffort === void 0 ? {} : { reasoningEffort: model_0.reasoning.defaultEffort }
+	}))), [filteredGroups]);
+	const currentVisibleIndex = visibleModels.findIndex((model_1) => model_1.provider === current?.provider && model_1.model === current.model);
+	const activeModelIndex = Math.min(highlightedIndex ?? Math.max(0, currentVisibleIndex), visibleModels.length - 1);
+	const currentChoice = choices[current === null ? -1 : choices.findIndex((choice) => choice.selection.provider === current.provider && choice.selection.model === current.model)];
+	const reasoning = currentChoice?.model.reasoning;
+	const effectiveEffort = current?.reasoningEffort ?? reasoning?.defaultEffort;
+	const effortLabel = currentChoice === void 0 || reasoning === void 0 ? void 0 : effectiveEffort === void 0 ? t("modelEffortDefault") : reasoning.efforts.find((level) => level.id === effectiveEffort)?.name ?? effectiveEffort;
+	const effortChoices = (0, react.useMemo)(() => reasoning === void 0 ? [] : [...reasoning.defaultEffort === void 0 ? [{
+		key: "provider-default",
+		effort: void 0,
+		label: t("modelEffortDefault")
+	}] : [], ...reasoning.efforts.map((effort) => ({
+		key: `effort:${effort.id}`,
+		effort: effort.id,
+		label: effort.name
+	}))], [reasoning, t]);
+	const busy = pending !== null;
+	const paneFocus = (0, react.useRef)(null);
+	const previousShowSearch = (0, react.useRef)(showSearch);
+	(0, react.useEffect)(() => {
+		if (!open) return;
+		const closeOutside = (event) => {
+			if (rootRef.current?.contains(event.target) === true) return;
+			if (menuRef.current?.contains(event.target) === true) return;
+			setOpen(false);
+		};
+		document.addEventListener("mousedown", closeOutside);
+		return () => {
+			document.removeEventListener("mousedown", closeOutside);
+		};
+	}, [open]);
+	(0, react.useLayoutEffect)(() => {
+		if (!showSearch) {
+			setQuery("");
+			setHighlightedIndex(null);
+		}
+	}, [showSearch]);
+	(0, react.useEffect)(() => {
+		const changedSearchMode = previousShowSearch.current !== showSearch;
+		previousShowSearch.current = showSearch;
+		const intent = paneFocus.current ?? (changedSearchMode && pane === "model" ? "drill" : null);
+		paneFocus.current = null;
+		if (!open || intent === null) return;
+		if (intent === "drill") {
+			if (pane === "model" && showSearch && !(0, _deepseek_ai_dsh_client_ui_primitives.isMobileDevice)()) {
+				searchRef.current?.focus();
+				return;
+			}
+			(menuRef.current?.querySelector("[role=\"menuitemradio\"][aria-checked=\"true\"]:not([disabled])") ?? itemRefs.current.find((item) => item !== null && !item.disabled) ?? triggerRef.current)?.focus();
+			return;
+		}
+		const cell = itemRefs.current[intent === "effort" ? 1 : 0];
+		(cell !== null && cell !== void 0 && !cell.disabled ? cell : triggerRef.current)?.focus();
+	}, [
+		open,
+		pane,
+		showSearch
+	]);
+	(0, react.useEffect)(() => {
+		const viewport = groupsRef.current;
+		if (viewport === null) return;
+		return (0, _deepseek_ai_dsh_client_ui_primitives.observeStickyMenuGroups)(viewport);
+	}, [
+		open,
+		pane,
+		filteredGroups
+	]);
+	(0, react.useLayoutEffect)(() => {
+		if (open && pane === "model" && activeModelIndex >= 0) itemRefs.current[activeModelIndex]?.scrollIntoView({ block: "nearest" });
+	}, [
+		open,
+		pane,
+		activeModelIndex,
+		visibleModels
+	]);
+	const show = () => {
+		setSelectionFocus(false);
+		triggerRef.current?.focus();
+		setQuery("");
+		setHighlightedIndex(null);
+		if (currentChoice === void 0) paneFocus.current = "drill";
+		setPane(currentChoice === void 0 ? "model" : "root");
+		setOpen(true);
+	};
+	const changeQuery = (next) => {
+		setQuery(next);
+		setHighlightedIndex(0);
+	};
+	const close = (restoreFocus = false) => {
+		setOpen(false);
+		setPane("root");
+		if (restoreFocus) queueMicrotask(() => {
+			triggerRef.current?.focus();
+		});
+	};
+	const closeAfterSelection = () => {
+		setSelectionFocus(true);
+		close(true);
+	};
+	const drill = (next_0) => {
+		setQuery("");
+		setHighlightedIndex(null);
+		paneFocus.current = "drill";
+		setPane(next_0);
+	};
+	const back = (from) => {
+		paneFocus.current = from;
+		setPane("root");
+	};
+	const submit = (selection) => {
+		setSelectionFocus(true);
+		triggerRef.current?.focus();
+		onSelect(selection).then((ok) => {
+			if (ok && rootRef.current !== null) closeAfterSelection();
+		});
+	};
+	const choose = (selection_0) => {
+		if (current?.provider === selection_0.provider && current.model === selection_0.model) {
+			closeAfterSelection();
+			return;
+		}
+		submit(selection_0);
+	};
+	const chooseEffort = (effort_0) => {
+		if (current === null) return;
+		if (effectiveEffort === effort_0) {
+			closeAfterSelection();
+			return;
+		}
+		submit({
+			provider: current.provider,
+			model: current.model,
+			...effort_0 === void 0 ? {} : { reasoningEffort: effort_0 }
+		});
+	};
+	const moveFocus = (offset) => {
+		const items = Array.from(menuRef.current?.querySelectorAll("button[role=\"menuitem\"]:not([disabled]), button[role=\"menuitemradio\"]:not([disabled])") ?? []);
+		if (items.length === 0) return;
+		const active = items.findIndex((item_0) => item_0 === document.activeElement);
+		items[active === -1 ? offset > 0 ? 0 : items.length - 1 : (active + offset + items.length) % items.length]?.focus();
+	};
+	const onRootKeyDown = (event_0) => {
+		if (event_0.nativeEvent.isComposing) return;
+		if (event_0.key === "Escape" && open) {
+			event_0.preventDefault();
+			if (pane !== "root" && currentChoice !== void 0) back(pane);
+			else close(true);
+			return;
+		}
+		if (!open) return;
+		if (pane === "model" && showSearch && (event_0.key === "ArrowDown" || event_0.key === "ArrowUp")) {
+			event_0.preventDefault();
+			if (!busy && visibleModels.length > 0) {
+				const direction = event_0.key === "ArrowDown" ? 1 : -1;
+				setHighlightedIndex((activeModelIndex + direction + visibleModels.length) % visibleModels.length);
+				searchRef.current?.focus();
+			}
+			return;
+		}
+		if (pane === "model" && showSearch && event_0.target instanceof HTMLInputElement && (event_0.key === "Enter" || event_0.key === "Tab" && !event_0.shiftKey)) {
+			if (event_0.key === "Tab" && visibleModels.length === 0) return;
+			event_0.preventDefault();
+			const highlighted = visibleModels[activeModelIndex];
+			if (!busy && highlighted !== void 0) choose(highlighted);
+			return;
+		}
+		if (event_0.key === "Tab") {
+			if (event_0.shiftKey) {
+				event_0.preventDefault();
+				if (pane !== "root" && currentChoice !== void 0) back(pane);
+				else close(true);
+				return;
+			}
+			const focused = document.activeElement;
+			const rows = Array.from(menuRef.current?.querySelectorAll("button[role=\"menuitem\"]:not([disabled]), button[role=\"menuitemradio\"]:not([disabled])") ?? []);
+			if (focused instanceof HTMLButtonElement && rows.includes(focused)) {
+				event_0.preventDefault();
+				focused.click();
+				return;
+			}
+			if (focused !== triggerRef.current) return;
+			event_0.preventDefault();
+			if (pane === "model" && showSearch) {
+				setHighlightedIndex(null);
+				searchRef.current?.focus();
+				return;
+			}
+			(menuRef.current?.querySelector("[role=\"menuitemradio\"][aria-checked=\"true\"]:not([disabled])") ?? rows.find((item_1) => !item_1.disabled))?.focus();
+			return;
+		}
+		if (event_0.key === "ArrowDown" || event_0.key === "ArrowUp") {
+			event_0.preventDefault();
+			moveFocus(event_0.key === "ArrowDown" ? 1 : -1);
+		}
+	};
+	const onBlur = (event_1) => {
+		if (event_1.relatedTarget instanceof Node && (rootRef.current?.contains(event_1.relatedTarget) === true || menuRef.current?.contains(event_1.relatedTarget) === true)) return;
+		close();
+	};
+	const waiting = currentChoice === void 0 && loading;
+	const modelLabel = waiting ? t("modelTriggerLoading") : currentChoice?.model.name ?? current?.model ?? t("modelTriggerFallback");
+	const triggerTitle = effortLabel === void 0 ? modelLabel : `${modelLabel} · ${effortLabel}`;
+	const triggerAria = waiting ? t("modelTriggerLoading") : currentChoice === void 0 ? t("modelTriggerFallback") : effortLabel === void 0 ? t("modelTriggerAria", { model: modelLabel }) : t("modelTriggerAriaEffort", {
+		model: modelLabel,
+		effort: effortLabel
+	});
+	const renderModelName = (model_2, placement) => {
+		if (model_2.badge === void 0) return model_2.name;
+		const badge = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tag, {
+			className: "flex-none",
+			tone: model_2.badge.tone,
+			children: resolveBadgeText(model_2.badge.text, isZh)
+		});
+		return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+			className: "inline-flex max-w-full items-center gap-1 whitespace-nowrap align-baseline",
+			children: [
+				placement === "trigger" ? badge : null,
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "min-w-0 truncate",
+					children: model_2.name
+				}),
+				placement === "trigger" ? null : badge
+			]
+		});
+	};
+	let itemIndex = 0;
+	let modelIndex = 0;
+	const itemRef = () => {
+		const at = itemIndex++;
+		return (node) => {
+			itemRefs.current[at] = node;
+		};
+	};
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+		ref: rootRef,
+		className: "relative min-w-0",
+		onKeyDown: onRootKeyDown,
+		onBlur,
+		onMouseDown: (event_2) => {
+			if (event_2.target instanceof Element && event_2.target.closest("button") !== null) event_2.preventDefault();
+		},
+		children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+			ref: triggerRef,
+			type: "button",
+			className: "inline-flex h-8 max-w-[360px] min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border border-(--dsw-alias-border-l3) bg-(--dsw-alias-bg-layer-2) pr-2 pl-2.5 text-xs leading-4 font-normal text-(--dsw-alias-label-primary) outline-none transition-colors hover:bg-(--dsw-alias-interactive-bg-hover) aria-[expanded=true]:bg-(--dsw-alias-interactive-bg-hover) focus-visible:ring-2 focus-visible:ring-(--dsw-alias-state-business-primary) disabled:cursor-default disabled:text-(--dsw-alias-label-dimmed) data-[selection-focus]:focus-visible:ring-0",
+			style: { anchorName },
+			"aria-label": triggerAria,
+			"aria-haspopup": "menu",
+			"aria-expanded": open,
+			"aria-controls": open ? `${id}-menu` : void 0,
+			title: triggerTitle,
+			"aria-busy": busy,
+			"data-selection-focus": selectionFocus ? "" : void 0,
+			onBlur: () => {
+				setSelectionFocus(false);
+			},
+			disabled,
+			onClick: () => {
+				if (open) close(true);
+				else show();
+			},
+			children: [
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "min-w-0 truncate",
+					children: currentChoice === void 0 ? modelLabel : renderModelName(currentChoice.model, "trigger")
+				}),
+				effortLabel !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "min-w-0 shrink-[1000] truncate text-(--dsw-alias-label-tertiary)",
+					children: effortLabel
+				}),
+				busy ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, { state: "ongoing" }) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutlineRegular, {
+					size: 15,
+					className: `flex-none translate-y-[0.5px] text-(--dsw-alias-label-tertiary) transition-transform duration-120 ${open ? "rotate-180" : ""}`
+				})
+			]
+		}), open && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(_deepseek_ai_dsh_client_ui_primitives.MenuSurface, {
+			ref: menuRef,
+			id: `${id}-menu`,
+			className: "fixed z-[1100] m-0 box-border flex h-fit max-h-[min(360px,calc(100dvh-96px))] w-fit max-w-[min(420px,calc(100vw-24px))] min-w-[min(240px,calc(100vw-24px))] flex-col overflow-hidden border-0 p-1 text-(--dsw-alias-label-primary)",
+			style: {
+				"position": "fixed",
+				"positionAnchor": anchorName,
+				"top": "calc(anchor(bottom) + 4px)",
+				"right": "anchor(right)",
+				"left": "auto",
+				"bottom": "auto",
+				"positionTryFallbacks": "flip-block",
+				"--dsw-elevation-stroke-color": "var(--dsw-alias-border-l1)",
+				"boxShadow": "var(--dsw-elevation-prominent)",
+				"--dsh-scrollbar-thumb": "var(--dsw-alias-scrollbar-bg-l2)",
+				"--dsh-scrollbar-thumb-hover": "var(--dsw-alias-scrollbar-hover-l2)"
+			},
+			role: pane === "model" ? "group" : "menu",
+			"aria-label": t("modelMenuAria"),
+			"aria-busy": loading || busy,
+			children: [
+				pane === "root" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+					ref: itemRef(),
+					type: "button",
+					role: "menuitem",
+					className: "box-border flex h-[34px] w-auto min-w-full cursor-pointer items-center gap-1.5 rounded-[var(--dsw-radius-md)] border-0 bg-transparent px-2 text-left text-[13px] leading-5 text-(--dsw-alias-label-primary) outline-none hover:bg-(--dsw-alias-interactive-bg-hover) focus-visible:bg-(--dsw-alias-interactive-bg-hover)",
+					onClick: () => {
+						drill("model");
+					},
+					children: [
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "flex-none whitespace-nowrap",
+							children: t("modelMenuModel")
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "min-w-0 flex-1 truncate text-right text-(--dsw-alias-label-tertiary)",
+							children: currentChoice === void 0 ? modelLabel : renderModelName(currentChoice.model, "menu")
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconChevronRightOutlineRegular, { className: "size-3 flex-none text-(--dsw-alias-menu-icon)" })
+					]
+				}), reasoning !== void 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+					ref: itemRef(),
+					type: "button",
+					role: "menuitem",
+					className: "box-border flex h-[34px] w-auto min-w-full cursor-pointer items-center gap-1.5 rounded-[var(--dsw-radius-md)] border-0 bg-transparent px-2 text-left text-[13px] leading-5 text-(--dsw-alias-label-primary) outline-none hover:bg-(--dsw-alias-interactive-bg-hover) focus-visible:bg-(--dsw-alias-interactive-bg-hover)",
+					onClick: () => {
+						drill("effort");
+					},
+					children: [
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "flex-none whitespace-nowrap",
+							children: t("modelMenuEffort")
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "min-w-0 flex-1 truncate text-right text-(--dsw-alias-label-tertiary)",
+							children: effortLabel
+						}),
+						/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconChevronRightOutlineRegular, { className: "size-3 flex-none text-(--dsw-alias-menu-icon)" })
+					]
+				})] }),
+				pane === "model" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+					showSearch && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "relative mt-0.5 mb-[3px] shrink-0",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Input, {
+							ref: searchRef,
+							className: `flex h-auto rounded-[var(--dsw-radius-md)] !border-0 !bg-transparent px-[7px] py-[5px] !text-xs ${query !== "" ? "pr-[34px]" : ""}`,
+							type: "text",
+							role: "searchbox",
+							"aria-label": t("modelSearchPlaceholder"),
+							"aria-controls": `${id}-models`,
+							"aria-activedescendant": activeModelIndex < 0 ? void 0 : `${id}-model-${activeModelIndex}`,
+							placeholder: t("modelSearchPlaceholder"),
+							value: query,
+							readOnly: busy,
+							onChange: (event_3) => {
+								changeQuery(event_3.target.value);
+							}
+						}), query !== "" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+							type: "button",
+							className: "absolute top-1/2 right-1 inline-flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-(--dsw-alias-label-secondary) outline-none hover:bg-(--dsw-alias-interactive-bg-hover) focus-visible:bg-(--dsw-alias-interactive-bg-hover)",
+							"aria-label": t("modelSearchClear"),
+							disabled: busy,
+							onClick: () => {
+								changeQuery("");
+								searchRef.current?.focus();
+							},
+							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconCloseFillRegular, {})
+						})]
+					}),
+					loading && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+						className: "p-2 text-xs leading-[18px] text-(--dsw-alias-label-tertiary)",
+						children: t("modelStatusLoading")
+					}),
+					error !== null && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "mb-[3px] flex items-start justify-between gap-1.5 rounded-[var(--dsw-radius-md)] bg-(--dsw-alias-interactive-bg-hover-danger) px-[7px] py-1.5 text-[11px] leading-4 text-(--dsw-alias-state-error-primary)",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: error }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+							type: "button",
+							className: "flex-none cursor-pointer border-0 bg-transparent p-0 font-[inherit] font-semibold text-inherit",
+							onClick: onReload,
+							children: t("modelRetry")
+						})]
+					}),
+					catalog.failures.map((failure) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "mb-[3px] flex items-start justify-between gap-1.5 rounded-[var(--dsw-radius-md)] bg-(--dsw-alias-bg-module-platform) px-[7px] py-1.5 text-[11px] leading-4 text-(--dsw-alias-state-warn-label)",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: t("modelGroupFailed", {
+							name: failure.id === "deepseek-account" ? accountProviderName : failure.name,
+							message: failure.message
+						}) }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+							type: "button",
+							className: "flex-none cursor-pointer border-0 bg-transparent p-0 font-[inherit] font-semibold text-inherit",
+							onClick: onReload,
+							children: t("modelRetry")
+						})]
+					}, failure.id)),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+						ref: groupsRef,
+						id: `${id}-models`,
+						className: "scrollable min-h-0 overflow-x-hidden overflow-y-auto",
+						role: "menu",
+						"aria-label": t("modelMenuModel"),
+						hidden: filteredGroups.length === 0,
+						children: filteredGroups.map((group_4) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.MenuGroup, {
+							label: group_4.displayName,
+							children: group_4.models.map((model_3) => {
+								const index = modelIndex++;
+								const selected = current?.provider === group_4.id && current.model === model_3.id;
+								const highlighted_0 = index === activeModelIndex;
+								return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+									ref: itemRef(),
+									type: "button",
+									role: "menuitemradio",
+									"aria-checked": selected,
+									id: `${id}-model-${index}`,
+									tabIndex: showSearch ? -1 : 0,
+									onFocus: () => {
+										setHighlightedIndex(index);
+									},
+									"data-highlighted": highlighted_0 ? "" : void 0,
+									className: `box-border flex min-h-[34px] w-auto max-w-full min-w-full cursor-pointer items-center gap-1.5 rounded-[var(--dsw-radius-md)] border-0 px-[7px] py-[5px] text-left text-inherit outline-none focus-visible:bg-(--dsw-alias-interactive-bg-hover) disabled:cursor-default disabled:text-(--dsw-alias-label-dimmed) ${highlighted_0 && !busy ? "bg-(--dsw-alias-interactive-bg-hover)" : "bg-transparent"}`,
+									onMouseMove: busy || highlighted_0 ? void 0 : () => {
+										if (showSearch) setHighlightedIndex(index);
+										else itemRefs.current[index]?.focus();
+									},
+									title: model_3.name,
+									disabled: busy,
+									onClick: () => {
+										choose({
+											provider: group_4.id,
+											model: model_3.id,
+											...model_3.reasoning?.defaultEffort === void 0 ? {} : { reasoningEffort: model_3.reasoning.defaultEffort }
+										});
+									},
+									children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+										className: "flex min-w-0 flex-1 flex-col",
+										children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+											className: "truncate text-[13px] leading-[18px] font-normal text-inherit",
+											children: renderModelName(model_3, "option")
+										})
+									}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+										className: "grid w-3.5 flex-none place-items-center text-(--dsw-alias-label-primary) [&_svg]:size-3.5",
+										children: pending?.provider === group_4.id && pending.model === model_3.id ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, { state: "ongoing" }) : selected ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconCheckOutlineRegular, {}) : null
+									})]
+								}, model_3.id);
+							})
+						}, group_4.id))
+					}),
+					!loading && filteredGroups.length === 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+						className: "p-2 text-xs leading-[18px] text-(--dsw-alias-label-tertiary)",
+						role: "status",
+						children: t(choices.length === 0 ? "modelEmpty" : "modelSearchEmpty")
+					})
+				] }),
+				pane === "effort" && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+					className: "scrollable min-h-0 overflow-x-hidden overflow-y-auto",
+					children: effortChoices.length === 0 ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+						className: "p-2 text-xs leading-[18px] text-(--dsw-alias-label-tertiary)",
+						children: t("modelEmptyEfforts")
+					}) : effortChoices.map((level_0) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+						ref: itemRef(),
+						type: "button",
+						role: "menuitemradio",
+						"aria-checked": effectiveEffort === level_0.effort,
+						className: "box-border flex min-h-[34px] w-auto min-w-full cursor-pointer items-center gap-1.5 rounded-[var(--dsw-radius-md)] border-0 bg-transparent px-[7px] py-[5px] text-left text-inherit outline-none hover:bg-(--dsw-alias-interactive-bg-hover) focus-visible:bg-(--dsw-alias-interactive-bg-hover) disabled:cursor-default disabled:text-(--dsw-alias-label-dimmed)",
+						disabled: busy,
+						onClick: () => {
+							chooseEffort(level_0.effort);
+						},
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "flex min-w-0 flex-1 flex-col",
+							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								className: "truncate text-[13px] leading-[18px] font-normal text-inherit",
+								children: level_0.label
+							})
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "grid w-3.5 flex-none place-items-center text-(--dsw-alias-label-primary) [&_svg]:size-3.5",
+							children: pending !== null && pending.provider === current?.provider && pending.model === current.model && pending.reasoningEffort === level_0.effort ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, { state: "ongoing" }) : effectiveEffort === level_0.effort ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconCheckOutlineRegular, {}) : null
+						})]
+					}, level_0.key))
+				})
+			]
+		})]
+	});
+}
+// src/client/pages/setting/components/preset-select.tsx
+const BUILTIN_COPY = {
+	standard: {
+		name: "presetStandardName",
+		description: "presetStandardDescription"
+	},
+	ptc: {
+		name: "presetPtcName",
+		description: "presetPtcDescription"
+	},
+	minimal: {
+		name: "presetMinimalName",
+		description: "presetMinimalDescription"
+	},
+	cordis: {
+		name: "presetCordisName",
+		description: "presetCordisDescription"
+	}
+};
+function presetCopy(preset, t) {
+	const builtin = BUILTIN_COPY[preset.id];
+	if (builtin) return {
+		name: t(builtin.name),
+		description: t(builtin.description)
+	};
+	return {
+		name: preset.name ?? preset.id,
+		description: preset.description
+	};
+}
+function PresetSelect({ catalog, pending, disabled = false, onSelect }) {
+	const { t } = useTranslation();
+	const [open, setOpen] = (0, react.useState)(false);
+	const defaultPreset = catalog.presets.find((preset) => preset.id === catalog.defaultId);
+	const defaultName = defaultPreset ? presetCopy(defaultPreset, t).name : catalog.defaultId;
+	const selectedPreset = catalog.selected ? catalog.presets.find((preset_0) => preset_0.id === catalog.selected) : void 0;
+	const isDefault = catalog.selected === null;
+	const primaryLabel = isDefault ? defaultName : selectedPreset ? presetCopy(selectedPreset, t).name : catalog.selected;
+	const items = [
+		{
+			id: "",
+			label: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+				className: "flex max-w-72 flex-col gap-0.5 py-0.5",
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "text-[13px] leading-[18px] font-normal text-(--dsw-alias-label-primary)",
+					children: t("settingWorkerPresetDefault", { name: defaultName })
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "text-[11px] leading-4 whitespace-normal text-(--dsw-alias-label-tertiary)",
+					children: t("settingWorkerPresetDefaultDesc")
+				})]
+			})
+		},
+		...catalog.presets.length > 0 ? [{
+			type: "separator",
+			id: "preset-divider"
+		}] : [],
+		...catalog.presets.map((preset_1) => {
+			const copy = presetCopy(preset_1, t);
+			return {
+				id: preset_1.id,
+				disabled: Boolean(preset_1.broken),
+				label: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+					className: "flex max-w-72 flex-col gap-0.5 py-0.5",
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+						className: "flex items-center gap-1.5 text-[13px] leading-[18px] font-normal text-(--dsw-alias-label-primary)",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+							className: "truncate",
+							children: copy.name
+						}), preset_1.broken && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tag, {
+							tone: "warning",
+							children: t("settingWorkerPresetBroken")
+						})]
+					}), copy.description && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "text-[11px] leading-4 whitespace-normal text-(--dsw-alias-label-tertiary)",
+						children: copy.description
+					})]
+				})
+			};
+		})
+	];
+	return /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Menu, {
+		open,
+		onClose: () => setOpen(false),
+		items,
+		selectedId: catalog.selected ?? "",
+		onSelect: (id) => {
+			setOpen(false);
+			onSelect(id === "" ? null : id);
+		},
+		align: "end",
+		side: "bottom",
+		portal: true,
+		anchor: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+			type: "button",
+			className: "inline-flex h-8 max-w-[240px] min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border border-(--dsw-alias-border-l3) bg-(--dsw-alias-bg-layer-2) pr-2 pl-2.5 text-xs leading-4 font-normal text-(--dsw-alias-label-primary) outline-none transition-colors hover:bg-(--dsw-alias-interactive-bg-hover) aria-[expanded=true]:bg-(--dsw-alias-interactive-bg-hover) focus-visible:ring-2 focus-visible:ring-(--dsw-alias-state-business-primary) disabled:cursor-default disabled:text-(--dsw-alias-label-dimmed)",
+			"aria-haspopup": "menu",
+			"aria-expanded": open,
+			"aria-label": t("settingWorkerPreset"),
+			title: `${t("settingWorkerPreset")} · ${primaryLabel}`,
+			disabled: disabled || pending,
+			onClick: () => setOpen((current) => !current),
+			children: [
+				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "min-w-0 truncate",
+					children: primaryLabel
+				}),
+				isDefault && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "min-w-0 shrink-[1000] truncate text-(--dsw-alias-label-tertiary)",
+					children: t("settingWorkerPresetDefaultTag")
+				}),
+				pending ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.StateDot, { state: "ongoing" }) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutlineRegular, {
+					size: 15,
+					className: `flex-none translate-y-[0.5px] text-(--dsw-alias-label-tertiary) transition-transform duration-120 ${open ? "rotate-180" : ""}`
+				})
+			]
+		})
+	});
+}
 // src/client/pages/setting/components/agents.tsx
-const roles = [
+const ROLES = [
 	{
 		role: "main",
-		label: "settingAgentsMain"
-	},
-	{
-		role: "manager",
-		label: "settingAgentsManager"
+		label: "settingAgentsMain",
+		description: "settingAgentsMainDesc",
+		icon: GitForkIcon
 	},
 	{
 		role: "project",
-		label: "settingAgentsProject"
-	},
-	{
-		role: "worker",
-		label: "settingAgentsWorker"
+		label: "settingAgentsProject",
+		description: "settingAgentsProjectDesc",
+		icon: Layers2Icon
 	},
 	{
 		role: "supervisor",
-		label: "settingAgentsSupervisor"
+		label: "settingAgentsSupervisor",
+		description: "settingAgentsSupervisorDesc",
+		icon: UsersRoundIcon
+	},
+	{
+		role: "worker",
+		label: "settingAgentsWorker",
+		description: "settingAgentsWorkerDesc",
+		icon: AgentIcon
 	}
 ];
-const INHERIT = "inherit";
 function Agents() {
 	const { t } = useTranslation();
 	const client = useQueryClient();
@@ -62268,77 +62992,50 @@ function Agents() {
 		queryKey: keys.agentModelCatalog,
 		queryFn: () => getApiSupermeshAgentModelCatalog()
 	});
+	const presets = useQuery({
+		queryKey: keys.agentPreset,
+		queryFn: () => getApiSupermeshAgentPreset()
+	});
 	const saveAgentModel = useMutation({
 		mutationFn: (input) => patchApiSupermeshAgentModel(input),
 		onSettled: () => client.invalidateQueries({ queryKey: keys.agentModel })
 	});
-	const [open, setOpen] = (0, react.useState)(null);
+	const saveAgentPreset = useMutation({
+		mutationFn: (preset) => patchApiSupermeshAgentPreset({ preset }),
+		onSettled: () => client.invalidateQueries({ queryKey: keys.agentPreset })
+	});
 	const [pending, setPending] = (0, react.useState)(null);
 	const [failed, setFailed] = (0, react.useState)(null);
-	const submit = async (role, change) => {
-		if (pending !== null) return;
-		setPending(role);
+	const [presetFailed, setPresetFailed] = (0, react.useState)(false);
+	const submitModel = async (role, selection) => {
+		if (pending !== null) return false;
+		setPending({
+			role,
+			selection
+		});
 		setFailed(null);
 		try {
 			await saveAgentModel.mutateAsync({
 				role,
-				provider: change.provider,
-				model: change.model,
-				...change.reasoningEffort ? { reasoningEffort: change.reasoningEffort } : {}
+				provider: selection.provider,
+				model: selection.model,
+				...selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}
 			});
+			return true;
 		} catch {
 			setFailed(role);
+			return false;
 		} finally {
 			setPending(null);
 		}
 	};
-	const currentModel = (role_0) => {
-		const entry = models.data?.[role_0];
-		return entry ? catalog.data?.groups.find((group) => group.id === entry.provider)?.models.find((model) => model.id === entry.model) : void 0;
-	};
-	const modelName = (entry_0, role_1) => currentModel(role_1)?.name ?? entry_0.model;
-	const effortName = (role_2) => {
-		const entry_1 = models.data?.[role_2];
-		if (!entry_1?.reasoningEffort) return t("settingAgentsEffortDefault");
-		return currentModel(role_2)?.reasoning?.efforts.find((effort) => effort.id === entry_1.reasoningEffort)?.name ?? entry_1.reasoningEffort;
-	};
-	const triggerLabel = (role_3) => {
-		const entry_2 = models.data?.[role_3];
-		return entry_2 ? modelName(entry_2, role_3) : t("settingAgentsUnset");
-	};
-	const items = (role_4, catalogue) => {
-		const entry_3 = models.data?.[role_4];
-		const reasoning = currentModel(role_4)?.reasoning;
-		return [
-			{
-				id: INHERIT,
-				label: t("settingAgentsUnset")
-			},
-			...catalogue.groups.flatMap((group_0) => [{
-				type: "label",
-				id: `group:${group_0.id}`,
-				text: group_0.name
-			}, ...group_0.models.map((model_0) => ({
-				id: `model:${group_0.id}/${model_0.id}`,
-				label: model_0.name
-			}))]),
-			...entry_3 && reasoning ? [
-				{
-					type: "separator",
-					id: "effort-separator"
-				},
-				{
-					type: "label",
-					id: "effort-label",
-					text: t("settingAgentsEffort")
-				},
-				...effortChoices(reasoning, t)
-			] : []
-		];
-	};
-	const selectedIds = (role_5) => {
-		const entry_4 = models.data?.[role_5];
-		return entry_4 ? [`model:${entry_4.provider}/${entry_4.model}`, `effort:${entry_4.reasoningEffort ?? ""}`] : [INHERIT];
+	const submitPreset = async (preset_0) => {
+		setPresetFailed(false);
+		try {
+			await saveAgentPreset.mutateAsync(preset_0);
+		} catch {
+			setPresetFailed(true);
+		}
 	};
 	const failedMessage = models.error?.message ?? catalog.error?.message;
 	if ((models.isLoading || catalog.isLoading) && !failedMessage) return /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
@@ -62351,32 +63048,32 @@ function Agents() {
 		className: "m-0 text-xs text-(--dsw-alias-state-error-primary)",
 		children: t("settingAgentsCatalogError", { error: failedMessage ?? "" })
 	});
-	const catalogue_0 = catalog.data;
+	const catalogue = catalog.data;
 	const current = models.data;
-	const fallback = catalogue_0.default;
+	const fallback = catalogue.default;
 	return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
-		className: "overflow-hidden rounded-2xl border border-(--dsw-alias-border-l3) bg-(--dsw-alias-bg-layer-1)",
+		className: "rounded-2xl border border-(--dsw-alias-border-l3) bg-(--dsw-alias-bg-layer-1)",
 		"aria-labelledby": "supermesh-agents",
 		children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("header", {
-			className: "px-4 py-3",
+			className: "px-5 py-4",
 			children: [
 				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("h3", {
 					id: "supermesh-agents",
-					className: "m-0 text-sm font-medium",
+					className: "m-0 text-sm font-medium text-(--dsw-alias-label-primary)",
 					children: t("settingAgents")
 				}),
 				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-					className: "m-0 mt-1.5 text-xs leading-5 text-(--dsw-alias-label-secondary)",
+					className: "m-0 mt-1 text-xs leading-5 text-(--dsw-alias-label-secondary)",
 					children: t("settingAgentsHelp")
 				}),
-				/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-					className: "m-0 mt-1.5 text-[11px] leading-5 text-(--dsw-alias-label-tertiary)",
-					children: fallback ? t("settingAgentsDefault", { model: `${fallback.provider} / ${fallback.model}${fallback.reasoningEffort ? ` · ${fallback.reasoningEffort}` : ""}` }) : t("settingAgentsDefaultUnavailable")
-				}),
-				catalogue_0.groups.length === 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+				catalogue.groups.length === 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 					role: "status",
 					className: "m-0 mt-1.5 text-[11px] leading-5 text-(--dsw-alias-label-tertiary)",
 					children: t("settingAgentsEmpty")
+				}),
+				fallback.provider && fallback.model && catalogue.groups.length > 0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: "m-0 mt-1 text-[11px] leading-4 text-(--dsw-alias-label-tertiary)",
+					children: t("settingAgentsDefault", { model: `${fallback.provider} / ${fallback.model}${fallback.reasoningEffort ? ` · ${fallback.reasoningEffort}` : ""}` })
 				}),
 				catalog.error && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 					role: "alert",
@@ -62384,93 +63081,240 @@ function Agents() {
 					children: t("settingAgentsCatalogError", { error: catalog.error.message })
 				})
 			]
-		}), roles.map(({ role: role_6, label }) => {
-			const entry_5 = current[role_6];
+		}), ROLES.map(({ role: role_0, label, description, icon: Icon }) => {
+			const entry = current[role_0];
 			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-				className: "flex flex-wrap items-center justify-between gap-3 border-t border-(--dsw-alias-border-l3) px-4 py-3",
+				className: "flex flex-wrap items-center justify-between gap-3 border-t border-(--dsw-alias-border-l3) px-5 py-4",
 				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-					className: "min-w-0",
-					children: [
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("h4", {
-							className: "m-0 text-xs font-medium",
-							children: t(label)
-						}),
-						/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-							className: "m-0 mt-1 font-mono text-[11px] text-(--dsw-alias-label-tertiary)",
-							children: role_6
-						}),
-						failed === role_6 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-							role: "alert",
-							className: "m-0 mt-1 text-xs text-(--dsw-alias-state-error-primary)",
-							children: t("settingAgentsFailed")
+					className: "flex min-w-0 items-start gap-2.5",
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-(--dsw-alias-card-fill) text-(--dsw-alias-label-secondary)",
+						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Icon, {
+							width: 14,
+							height: 14
 						})
-					]
-				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Menu, {
-					open: open === role_6,
-					onClose: () => setOpen(null),
-					anchor: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(_deepseek_ai_dsh_client_ui_primitives.Button, {
-						type: "button",
-						size: "sm",
-						variant: "outline",
-						disabled: pending !== null,
-						"aria-haspopup": "menu",
-						"aria-expanded": open === role_6,
-						"aria-label": `${t(label)} · ${t("settingAgentsSelect")}`,
-						onClick: () => setOpen(open === role_6 ? null : role_6),
-						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-							className: "max-w-56 truncate",
-							children: pending === role_6 ? t("channelSaving") : triggerLabel(role_6)
-						}), entry_5?.reasoningEffort && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-							className: "ml-1.5 text-[11px] text-(--dsw-alias-label-tertiary)",
-							children: effortName(role_6)
-						})]
-					}),
-					items: items(role_6, catalogue_0),
-					selectedIds: selectedIds(role_6),
-					onSelect: (value) => {
-						if (value === INHERIT) {
-							setOpen(null);
-							submit(role_6, {
-								provider: "",
-								model: ""
-							});
-							return;
-						}
-						if (value.startsWith("effort:")) {
-							setOpen(null);
-							if (entry_5) submit(role_6, {
-								provider: entry_5.provider,
-								model: entry_5.model,
-								reasoningEffort: value.slice(7)
-							});
-							return;
-						}
-						const route = value.slice(6);
-						const at = route.indexOf("/");
-						setOpen(null);
-						submit(role_6, {
-							provider: route.slice(0, at),
-							model: route.slice(at + 1)
-						});
-					},
-					portal: true,
-					minWidthFromAnchor: true,
-					align: "end",
-					side: "bottom"
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "min-w-0",
+						children: [
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("h4", {
+								className: "m-0 text-[13px] leading-5 font-medium text-(--dsw-alias-label-primary)",
+								children: t(label)
+							}),
+							/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+								className: "m-0 mt-0.5 text-xs leading-5 text-(--dsw-alias-label-secondary)",
+								children: t(description)
+							}),
+							failed === role_0 && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+								role: "alert",
+								className: "m-0 mt-1 text-xs text-(--dsw-alias-state-error-primary)",
+								children: t("settingAgentsFailed")
+							}),
+							role_0 === "worker" && presetFailed && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+								role: "alert",
+								className: "m-0 mt-1 text-xs text-(--dsw-alias-state-error-primary)",
+								children: t("settingWorkerPresetFailed")
+							})
+						]
+					})]
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					className: "flex shrink-0 items-center gap-2",
+					children: [role_0 === "worker" && presets.data && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(PresetSelect, {
+						catalog: presets.data,
+						pending: saveAgentPreset.isPending,
+						onSelect: submitPreset
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(ModelSelect, {
+						catalog: catalogue,
+						value: entry,
+						pending: pending?.role === role_0 ? pending.selection : null,
+						disabled: pending !== null && pending.role !== role_0,
+						loading: catalog.isFetching,
+						error: catalog.error?.message ?? null,
+						onReload: () => {
+							catalog.refetch();
+						},
+						onSelect: (selection_0) => submitModel(role_0, selection_0)
+					})]
 				})]
-			}, role_6);
+			}, role_0);
 		})]
 	});
 }
-function effortChoices(reasoning, t) {
-	if (!reasoning) return [];
-	return [...reasoning.defaultEffort === void 0 ? [{
-		id: "effort:",
-		label: t("settingAgentsEffortDefault")
-	}] : [], ...reasoning.efforts.map((effort) => ({
-		id: `effort:${effort.id}`,
-		label: effort.name
-	}))];
+// src/client/pages/setting/components/administrators-input.tsx
+const USERNAME_PATTERN = /^[a-z0-9][\w.-]{0,254}$/i;
+function isValidAdministrator(name) {
+	return USERNAME_PATTERN.test(name);
+}
+function AdministratorsInput(t0) {
+	const $ = (0, import_dist.c)(23);
+	const { id, value, disabled, invalid, describedBy, onChange } = t0;
+	const { t } = useTranslation();
+	const [adding, setAdding] = (0, react.useState)(false);
+	const [draft, setDraft] = (0, react.useState)("");
+	const [draftError, setDraftError] = (0, react.useState)(false);
+	const inputRef = (0, react.useRef)(null);
+	const items = value.map(_temp$16).filter(Boolean);
+	let t1;
+	let t2;
+	if ($[0] !== adding) {
+		t1 = () => {
+			if (adding) inputRef.current?.focus();
+		};
+		t2 = [adding];
+		$[0] = adding;
+		$[1] = t1;
+		$[2] = t2;
+	} else {
+		t1 = $[1];
+		t2 = $[2];
+	}
+	(0, react.useEffect)(t1, t2);
+	const commit = (raw, t3) => {
+		const keepOpen = t3 === void 0 ? false : t3;
+		const tokens = raw.split(/[,\s]+/).map(_temp2$11).filter(Boolean);
+		if (tokens.length === 0) {
+			setDraft("");
+			setDraftError(false);
+			if (!keepOpen) setAdding(false);
+			return true;
+		}
+		const next = [...items];
+		const seen = new Set(items.map(_temp3$6));
+		const bad = [];
+		for (const token_0 of tokens) {
+			if (!isValidAdministrator(token_0) || next.length >= 100) {
+				bad.push(token_0);
+				continue;
+			}
+			if (!seen.has(token_0.toLowerCase())) {
+				seen.add(token_0.toLowerCase());
+				next.push(token_0);
+			}
+		}
+		if (next.length !== items.length) onChange(next);
+		setDraft(bad.join(" "));
+		setDraftError(bad.length > 0);
+		if (bad.length === 0 && !keepOpen) setAdding(false);
+		return bad.length === 0;
+	};
+	const remove = (target) => {
+		onChange(items.filter((item) => item !== target));
+	};
+	const hasError = invalid || draftError;
+	const t4 = "flex flex-col gap-1.5";
+	const t5 = "flex flex-wrap items-center gap-1.5";
+	const t6 = items.map((name_1) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+		className: "inline-flex h-7 max-w-full items-center gap-1 rounded-lg border border-(--dsw-alias-border-l3) bg-(--dsw-alias-card-fill) pr-1.5 pl-2.5 font-mono text-xs text-(--dsw-alias-label-primary)",
+		children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+			className: "truncate",
+			children: name_1
+		}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
+			type: "button",
+			disabled,
+			"aria-label": t("settingAdministratorsRemove", { name: name_1 }),
+			onClick: () => remove(name_1),
+			className: "inline-flex size-4 cursor-pointer items-center justify-center rounded border-0 bg-transparent p-0 text-(--dsw-alias-label-tertiary) hover:bg-(--dsw-alias-interactive-bg-hover) hover:text-(--dsw-alias-label-primary) focus-visible:outline-2 focus-visible:outline-(--dsw-alias-state-business-primary) disabled:cursor-default",
+			children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconCloseOutlineRegular, { size: 11 })
+		})]
+	}, name_1));
+	let t7;
+	if ($[3] !== adding || $[4] !== commit || $[5] !== describedBy || $[6] !== disabled || $[7] !== draft || $[8] !== hasError || $[9] !== id || $[10] !== items || $[11] !== t) {
+		t7 = adding ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("input", {
+			ref: inputRef,
+			id,
+			type: "text",
+			value: draft,
+			disabled,
+			autoComplete: "off",
+			spellCheck: false,
+			"aria-invalid": hasError,
+			"aria-describedby": describedBy,
+			placeholder: t("settingAdministratorsPlaceholder"),
+			onChange: (event) => {
+				const nextValue = event.target.value;
+				if (/[,\s]$/.test(nextValue)) {
+					commit(nextValue, true);
+					return;
+				}
+				setDraft(nextValue);
+				setDraftError(false);
+			},
+			onKeyDown: (event_0) => {
+				if (event_0.key === "Enter" || event_0.key === ",") {
+					event_0.preventDefault();
+					commit(draft, false);
+				} else if (event_0.key === "Escape") {
+					event_0.preventDefault();
+					setDraft("");
+					setDraftError(false);
+					setAdding(false);
+				}
+			},
+			onBlur: () => {
+				commit(draft, false);
+			},
+			className: `h-7 w-44 rounded-lg border bg-(--dsw-alias-bg-layer-1) px-2.5 font-[inherit] text-xs text-(--dsw-alias-label-primary) outline-none placeholder:text-(--dsw-alias-label-tertiary) ${hasError ? "border-(--dsw-alias-state-error-primary)" : "border-(--dsw-alias-state-business-primary)"}`
+		}) : /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+			id,
+			type: "button",
+			disabled: disabled || items.length >= 100,
+			onClick: () => setAdding(true),
+			className: "inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-dashed border-(--dsw-alias-border-l2) bg-transparent px-2.5 font-[inherit] text-xs text-(--dsw-alias-label-secondary) outline-none transition-colors hover:border-(--dsw-alias-border-l1) hover:bg-(--dsw-alias-interactive-bg-hover) hover:text-(--dsw-alias-label-primary) focus-visible:outline-2 focus-visible:outline-(--dsw-alias-state-business-primary) disabled:cursor-default disabled:opacity-50",
+			children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconPlusOutlineRegular, { size: 12 }), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: t("settingAdministratorsAdd") })]
+		});
+		$[3] = adding;
+		$[4] = commit;
+		$[5] = describedBy;
+		$[6] = disabled;
+		$[7] = draft;
+		$[8] = hasError;
+		$[9] = id;
+		$[10] = items;
+		$[11] = t;
+		$[12] = t7;
+	} else t7 = $[12];
+	let t8;
+	if ($[13] !== describedBy || $[14] !== t6 || $[15] !== t7) {
+		t8 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			className: t5,
+			"aria-describedby": describedBy,
+			children: [t6, t7]
+		});
+		$[13] = describedBy;
+		$[14] = t6;
+		$[15] = t7;
+		$[16] = t8;
+	} else t8 = $[16];
+	let t9;
+	if ($[17] !== hasError || $[18] !== t) {
+		t9 = hasError && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+			role: "alert",
+			className: "m-0 text-xs text-(--dsw-alias-state-error-primary)",
+			children: t("settingAdministratorsInvalid")
+		});
+		$[17] = hasError;
+		$[18] = t;
+		$[19] = t9;
+	} else t9 = $[19];
+	let t10;
+	if ($[20] !== t8 || $[21] !== t9) {
+		t10 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			className: t4,
+			children: [t8, t9]
+		});
+		$[20] = t8;
+		$[21] = t9;
+		$[22] = t10;
+	} else t10 = $[22];
+	return t10;
+}
+function _temp3$6(name_0) {
+	return name_0.toLowerCase();
+}
+function _temp2$11(token) {
+	return token.trim();
+}
+function _temp$16(name) {
+	return name.trim();
 }
 // src/client/store/setting.ts
 const GROUPS = {
@@ -62519,49 +63363,74 @@ function validSettings(settings) {
 	});
 }
 // src/client/pages/setting/components/general.tsx
-const INFERRED_LABELS = {
-	off: "settingInferredOff",
-	observe: "settingInferredObserve",
-	auto: "settingInferredAuto"
+const INFERRED_COPY = {
+	off: {
+		label: "settingInferredOff",
+		description: "settingInferredOffDesc"
+	},
+	observe: {
+		label: "settingInferredObserve",
+		description: "settingInferredObserveDesc"
+	},
+	auto: {
+		label: "settingInferredAuto",
+		description: "settingInferredAutoDesc"
+	}
 };
 function General(t0) {
-	const $ = (0, import_dist.c)(132);
+	const $ = (0, import_dist.c)(145);
 	const { value, baseline, pending, failed, onChange, onDiscard, onSave } = t0;
 	const { t } = useTranslation();
 	const id = (0, react.useId)();
-	let administrators;
+	const [policyOpen, setPolicyOpen] = (0, react.useState)(false);
 	let names;
 	let t1;
 	if ($[0] !== value.administrators) {
-		administrators = value.administrators.join(",");
-		names = administrators.split(/[,\s]+/).filter(Boolean);
-		t1 = names.length <= 100 && names.every(_temp$15);
+		names = value.administrators.map(_temp$15).filter(Boolean);
+		t1 = names.length <= 100 && names.every(isValidAdministrator);
 		$[0] = value.administrators;
-		$[1] = administrators;
-		$[2] = names;
-		$[3] = t1;
+		$[1] = names;
+		$[2] = t1;
 	} else {
-		administrators = $[1];
-		names = $[2];
-		t1 = $[3];
+		names = $[1];
+		t1 = $[2];
 	}
 	const valid = t1;
 	let t2;
-	if ($[4] !== baseline.administrators || $[5] !== baseline.autoArchiveWorkers || $[6] !== baseline.inferred || $[7] !== value.administrators || $[8] !== value.autoArchiveWorkers || $[9] !== value.inferred) {
+	if ($[3] !== baseline.administrators || $[4] !== baseline.autoArchiveWorkers || $[5] !== baseline.inferred || $[6] !== value.administrators || $[7] !== value.autoArchiveWorkers || $[8] !== value.inferred) {
 		t2 = administratorSignature(value.administrators) !== administratorSignature(baseline.administrators) || value.inferred !== baseline.inferred || value.autoArchiveWorkers !== baseline.autoArchiveWorkers;
-		$[4] = baseline.administrators;
-		$[5] = baseline.autoArchiveWorkers;
-		$[6] = baseline.inferred;
-		$[7] = value.administrators;
-		$[8] = value.autoArchiveWorkers;
-		$[9] = value.inferred;
-		$[10] = t2;
-	} else t2 = $[10];
+		$[3] = baseline.administrators;
+		$[4] = baseline.autoArchiveWorkers;
+		$[5] = baseline.inferred;
+		$[6] = value.administrators;
+		$[7] = value.autoArchiveWorkers;
+		$[8] = value.inferred;
+		$[9] = t2;
+	} else t2 = $[9];
 	const dirty = t2;
-	const t3 = `${id}-title`;
-	let t4;
-	if ($[11] !== dirty || $[12] !== names || $[13] !== onSave || $[14] !== pending || $[15] !== valid || $[16] !== value.autoArchiveWorkers || $[17] !== value.inferred) {
-		t4 = (event) => {
+	let t3;
+	if ($[10] !== t) {
+		t3 = INFERRED_MODES.map((mode) => ({
+			id: mode,
+			label: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("span", {
+				className: "flex max-w-64 flex-col gap-0.5 py-0.5",
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "text-[13px] leading-[18px] font-normal text-(--dsw-alias-label-primary)",
+					children: t(INFERRED_COPY[mode].label)
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+					className: "text-[11px] leading-4 whitespace-normal text-(--dsw-alias-label-tertiary)",
+					children: t(INFERRED_COPY[mode].description)
+				})]
+			})
+		}));
+		$[10] = t;
+		$[11] = t3;
+	} else t3 = $[11];
+	const inferredItems = t3;
+	const t4 = `${id}-title`;
+	let t5;
+	if ($[12] !== dirty || $[13] !== names || $[14] !== onSave || $[15] !== pending || $[16] !== valid || $[17] !== value.autoArchiveWorkers || $[18] !== value.inferred) {
+		t5 = (event) => {
 			event.preventDefault();
 			if (dirty && valid && !pending) onSave({
 				administrators: names,
@@ -62569,132 +63438,126 @@ function General(t0) {
 				autoArchiveWorkers: value.autoArchiveWorkers
 			});
 		};
-		$[11] = dirty;
-		$[12] = names;
-		$[13] = onSave;
-		$[14] = pending;
-		$[15] = valid;
-		$[16] = value.autoArchiveWorkers;
-		$[17] = value.inferred;
-		$[18] = t4;
-	} else t4 = $[18];
-	const t5 = `${id}-title`;
-	let t6;
-	if ($[19] !== t) {
-		t6 = t("settingGeneral");
-		$[19] = t;
-		$[20] = t6;
-	} else t6 = $[20];
+		$[12] = dirty;
+		$[13] = names;
+		$[14] = onSave;
+		$[15] = pending;
+		$[16] = valid;
+		$[17] = value.autoArchiveWorkers;
+		$[18] = value.inferred;
+		$[19] = t5;
+	} else t5 = $[19];
+	const t6 = `${id}-title`;
 	let t7;
-	if ($[21] !== t5 || $[22] !== t6) {
-		t7 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("h3", {
-			id: t5,
-			className: "m-0 text-sm font-medium",
-			children: t6
+	if ($[20] !== t) {
+		t7 = t("settingGeneral");
+		$[20] = t;
+		$[21] = t7;
+	} else t7 = $[21];
+	let t8;
+	if ($[22] !== t6 || $[23] !== t7) {
+		t8 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("h3", {
+			id: t6,
+			className: "m-0 text-sm font-medium text-(--dsw-alias-label-primary)",
+			children: t7
 		});
-		$[21] = t5;
 		$[22] = t6;
 		$[23] = t7;
-	} else t7 = $[23];
-	let t8;
-	if ($[24] !== t) {
-		t8 = t("settingGeneralDescription");
-		$[24] = t;
-		$[25] = t8;
-	} else t8 = $[25];
+		$[24] = t8;
+	} else t8 = $[24];
 	let t9;
-	if ($[26] !== t8) {
-		t9 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-			className: "m-0 mt-1.5 text-xs leading-5 text-(--dsw-alias-label-secondary)",
-			children: t8
-		});
-		$[26] = t8;
-		$[27] = t9;
-	} else t9 = $[27];
+	if ($[25] !== t) {
+		t9 = t("settingGeneralDescription");
+		$[25] = t;
+		$[26] = t9;
+	} else t9 = $[26];
 	let t10;
-	if ($[28] !== t7 || $[29] !== t9) {
-		t10 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("header", {
-			className: "px-4 py-3",
-			children: [t7, t9]
+	if ($[27] !== t9) {
+		t10 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+			className: "m-0 mt-1 text-xs leading-5 text-(--dsw-alias-label-secondary)",
+			children: t9
 		});
-		$[28] = t7;
-		$[29] = t9;
-		$[30] = t10;
-	} else t10 = $[30];
-	const t11 = `${id}-administrators`;
+		$[27] = t9;
+		$[28] = t10;
+	} else t10 = $[28];
+	let t11;
+	if ($[29] !== t10 || $[30] !== t8) {
+		t11 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("header", {
+			className: "px-5 py-4",
+			children: [t8, t10]
+		});
+		$[29] = t10;
+		$[30] = t8;
+		$[31] = t11;
+	} else t11 = $[31];
 	let t12;
-	if ($[31] !== t) {
+	if ($[32] !== t) {
 		t12 = t("settingAdministrators");
-		$[31] = t;
-		$[32] = t12;
-	} else t12 = $[32];
+		$[32] = t;
+		$[33] = t12;
+	} else t12 = $[33];
 	let t13;
-	if ($[33] !== t11 || $[34] !== t12) {
-		t13 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("label", {
-			htmlFor: t11,
-			className: "text-xs font-medium",
+	if ($[34] !== t12) {
+		t13 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("h4", {
+			className: "m-0 text-[13px] leading-5 font-medium text-(--dsw-alias-label-primary)",
 			children: t12
 		});
-		$[33] = t11;
 		$[34] = t12;
 		$[35] = t13;
 	} else t13 = $[35];
-	const t14 = `${id}-administrators`;
+	const t14 = `${id}-help`;
 	let t15;
-	if ($[36] !== onChange) {
-		t15 = (event_0) => onChange({ administrators: event_0.target.value.split(",") });
-		$[36] = onChange;
+	if ($[36] !== t) {
+		t15 = t("settingAdministratorsHelp");
+		$[36] = t;
 		$[37] = t15;
 	} else t15 = $[37];
-	const t16 = !valid;
-	const t17 = `${id}-help`;
-	let t18;
-	if ($[38] !== administrators || $[39] !== pending || $[40] !== t14 || $[41] !== t15 || $[42] !== t16 || $[43] !== t17) {
-		t18 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Input, {
+	let t16;
+	if ($[38] !== t14 || $[39] !== t15) {
+		t16 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 			id: t14,
-			value: administrators,
-			onChange: t15,
-			disabled: pending,
-			autoComplete: "off",
-			spellCheck: false,
-			"aria-invalid": t16,
-			"aria-describedby": t17
+			className: "m-0 mt-0.5 text-xs leading-5 text-(--dsw-alias-label-secondary)",
+			children: t15
 		});
-		$[38] = administrators;
-		$[39] = pending;
-		$[40] = t14;
-		$[41] = t15;
+		$[38] = t14;
+		$[39] = t15;
+		$[40] = t16;
+	} else t16 = $[40];
+	let t17;
+	if ($[41] !== t13 || $[42] !== t16) {
+		t17 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			className: "min-w-0",
+			children: [t13, t16]
+		});
+		$[41] = t13;
 		$[42] = t16;
 		$[43] = t17;
-		$[44] = t18;
-	} else t18 = $[44];
-	const t19 = `${id}-help`;
-	let t20;
-	if ($[45] !== t) {
-		t20 = t("settingAdministratorsHelp");
-		$[45] = t;
-		$[46] = t20;
-	} else t20 = $[46];
+	} else t17 = $[43];
+	const t18 = `${id}-administrators`;
+	const t19 = !valid;
+	const t20 = `${id}-help`;
 	let t21;
-	if ($[47] !== t19 || $[48] !== t20) {
-		t21 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-			id: t19,
-			className: "m-0 text-xs leading-5 text-(--dsw-alias-label-secondary)",
-			children: t20
-		});
-		$[47] = t19;
-		$[48] = t20;
-		$[49] = t21;
-	} else t21 = $[49];
+	if ($[44] !== onChange) {
+		t21 = (administrators) => onChange({ administrators });
+		$[44] = onChange;
+		$[45] = t21;
+	} else t21 = $[45];
 	let t22;
-	if ($[50] !== t || $[51] !== valid) {
-		t22 = !valid && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-			role: "alert",
-			className: "m-0 text-xs text-(--dsw-alias-state-error-primary)",
-			children: t("settingAdministratorsInvalid")
+	if ($[46] !== pending || $[47] !== t18 || $[48] !== t19 || $[49] !== t20 || $[50] !== t21 || $[51] !== value.administrators) {
+		t22 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(AdministratorsInput, {
+			id: t18,
+			value: value.administrators,
+			disabled: pending,
+			invalid: t19,
+			describedBy: t20,
+			onChange: t21
 		});
-		$[50] = t;
-		$[51] = valid;
+		$[46] = pending;
+		$[47] = t18;
+		$[48] = t19;
+		$[49] = t20;
+		$[50] = t21;
+		$[51] = value.administrators;
 		$[52] = t22;
 	} else t22 = $[52];
 	let t23;
@@ -62709,266 +63572,323 @@ function General(t0) {
 		$[55] = t23;
 	} else t23 = $[55];
 	let t24;
-	if ($[56] !== t13 || $[57] !== t18 || $[58] !== t21 || $[59] !== t22 || $[60] !== t23) {
+	if ($[56] !== t17 || $[57] !== t22 || $[58] !== t23) {
 		t24 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-			className: "flex flex-col gap-2 border-t border-(--dsw-alias-border-l3) px-4 py-3",
+			className: "flex flex-col gap-2.5 border-t border-(--dsw-alias-border-l3) px-5 py-4",
 			children: [
-				t13,
-				t18,
-				t21,
+				t17,
 				t22,
 				t23
 			]
 		});
-		$[56] = t13;
-		$[57] = t18;
-		$[58] = t21;
-		$[59] = t22;
-		$[60] = t23;
-		$[61] = t24;
-	} else t24 = $[61];
+		$[56] = t17;
+		$[57] = t22;
+		$[58] = t23;
+		$[59] = t24;
+	} else t24 = $[59];
 	let t25;
-	if ($[62] !== t) {
+	if ($[60] !== t) {
 		t25 = t("settingInferred");
-		$[62] = t;
-		$[63] = t25;
-	} else t25 = $[63];
+		$[60] = t;
+		$[61] = t25;
+	} else t25 = $[61];
 	let t26;
-	if ($[64] !== t25) {
+	if ($[62] !== t25) {
 		t26 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("h4", {
-			className: "m-0 text-xs font-medium",
+			className: "m-0 text-[13px] leading-5 font-medium text-(--dsw-alias-label-primary)",
 			children: t25
 		});
-		$[64] = t25;
-		$[65] = t26;
-	} else t26 = $[65];
+		$[62] = t25;
+		$[63] = t26;
+	} else t26 = $[63];
 	let t27;
-	if ($[66] !== t) {
+	if ($[64] !== t) {
 		t27 = t("settingInferredHelp");
-		$[66] = t;
-		$[67] = t27;
-	} else t27 = $[67];
+		$[64] = t;
+		$[65] = t27;
+	} else t27 = $[65];
 	let t28;
-	if ($[68] !== t27) {
+	if ($[66] !== t27) {
 		t28 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-			className: "m-0 mt-1.5 max-w-lg text-xs leading-5 text-(--dsw-alias-label-secondary)",
+			className: "m-0 mt-0.5 text-xs leading-5 text-(--dsw-alias-label-secondary)",
 			children: t27
 		});
-		$[68] = t27;
-		$[69] = t28;
-	} else t28 = $[69];
+		$[66] = t27;
+		$[67] = t28;
+	} else t28 = $[67];
 	let t29;
-	if ($[70] !== t26 || $[71] !== t28) {
+	if ($[68] !== t26 || $[69] !== t28) {
 		t29 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-			className: "min-w-0",
+			className: "min-w-0 flex-1 basis-56",
 			children: [t26, t28]
 		});
-		$[70] = t26;
-		$[71] = t28;
-		$[72] = t29;
-	} else t29 = $[72];
+		$[68] = t26;
+		$[69] = t28;
+		$[70] = t29;
+	} else t29 = $[70];
 	let t30;
-	if ($[73] !== t) {
-		t30 = t("settingInferred");
-		$[73] = t;
-		$[74] = t30;
-	} else t30 = $[74];
-	let t31;
-	if ($[75] !== onChange || $[76] !== pending || $[77] !== t || $[78] !== value.inferred) {
-		t31 = INFERRED_MODES.map((mode) => /* @__PURE__ */ (0, react_jsx_runtime.jsx)("button", {
-			type: "button",
-			"aria-pressed": value.inferred === mode,
-			disabled: pending,
-			onClick: () => onChange({ inferred: mode }),
-			className: `cursor-pointer rounded-md border-0 px-2.5 py-1.5 font-[inherit] text-xs outline-none transition-colors focus-visible:outline-2 focus-visible:outline-(--dsw-alias-state-business-primary) ${value.inferred === mode ? "bg-(--dsw-alias-bg-layer-1) font-medium text-(--dsw-alias-label-primary)" : "bg-transparent text-(--dsw-alias-label-secondary) hover:bg-(--dsw-alias-bg-layer-1)"}`,
-			children: t(INFERRED_LABELS[mode])
-		}, mode));
-		$[75] = onChange;
-		$[76] = pending;
-		$[77] = t;
-		$[78] = value.inferred;
-		$[79] = t31;
-	} else t31 = $[79];
+	if ($[71] === Symbol.for("react.memo_cache_sentinel")) {
+		t30 = () => setPolicyOpen(false);
+		$[71] = t30;
+	} else t30 = $[71];
+	const t31 = value.inferred;
 	let t32;
-	if ($[80] !== t30 || $[81] !== t31) {
-		t32 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-			role: "group",
-			"aria-label": t30,
-			className: "flex shrink-0 gap-1 rounded-lg bg-(--dsw-alias-card-fill) p-1",
-			children: t31
-		});
-		$[80] = t30;
-		$[81] = t31;
-		$[82] = t32;
-	} else t32 = $[82];
+	if ($[72] !== onChange) {
+		t32 = (mode_0) => {
+			setPolicyOpen(false);
+			onChange({ inferred: mode_0 });
+		};
+		$[72] = onChange;
+		$[73] = t32;
+	} else t32 = $[73];
 	let t33;
-	if ($[83] !== t29 || $[84] !== t32) {
-		t33 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-			className: "flex items-start justify-between gap-5 border-t border-(--dsw-alias-border-l3) px-4 py-3",
-			children: [t29, t32]
-		});
-		$[83] = t29;
-		$[84] = t32;
-		$[85] = t33;
-	} else t33 = $[85];
+	if ($[74] !== t) {
+		t33 = t("settingInferred");
+		$[74] = t;
+		$[75] = t33;
+	} else t33 = $[75];
 	let t34;
-	if ($[86] !== t) {
-		t34 = t("settingAutoArchiveWorkers");
-		$[86] = t;
-		$[87] = t34;
-	} else t34 = $[87];
-	let t35;
-	if ($[88] !== t34) {
-		t35 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("h4", {
-			className: "m-0 text-xs font-medium",
-			children: t34
-		});
-		$[88] = t34;
-		$[89] = t35;
-	} else t35 = $[89];
+	if ($[76] === Symbol.for("react.memo_cache_sentinel")) {
+		t34 = () => setPolicyOpen(_temp2$10);
+		$[76] = t34;
+	} else t34 = $[76];
+	const t35 = INFERRED_COPY[value.inferred];
 	let t36;
-	if ($[90] !== t) {
-		t36 = t("settingAutoArchiveWorkersHelp");
-		$[90] = t;
-		$[91] = t36;
-	} else t36 = $[91];
+	if ($[77] !== t || $[78] !== t35.label) {
+		t36 = t(t35.label);
+		$[77] = t;
+		$[78] = t35.label;
+		$[79] = t36;
+	} else t36 = $[79];
 	let t37;
-	if ($[92] !== t36) {
-		t37 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-			className: "m-0 mt-1.5 max-w-lg text-xs leading-5 text-(--dsw-alias-label-secondary)",
+	if ($[80] !== t36) {
+		t37 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+			className: "truncate",
 			children: t36
 		});
-		$[92] = t36;
-		$[93] = t37;
-	} else t37 = $[93];
-	let t38;
-	if ($[94] !== t35 || $[95] !== t37) {
-		t38 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-			className: "min-w-0",
-			children: [t35, t37]
+		$[80] = t36;
+		$[81] = t37;
+	} else t37 = $[81];
+	const t38 = `flex-none translate-y-[0.5px] text-(--dsw-alias-label-tertiary) transition-transform duration-120 ${policyOpen ? "rotate-180" : ""}`;
+	let t39;
+	if ($[82] !== t38) {
+		t39 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconChevronDownOutlineRegular, {
+			size: 15,
+			className: t38
 		});
-		$[94] = t35;
-		$[95] = t37;
-		$[96] = t38;
-	} else t38 = $[96];
-	const t39 = value.autoArchiveWorkers;
+		$[82] = t38;
+		$[83] = t39;
+	} else t39 = $[83];
 	let t40;
-	if ($[97] !== t) {
-		t40 = t("settingAutoArchiveWorkers");
-		$[97] = t;
-		$[98] = t40;
-	} else t40 = $[98];
-	let t41;
-	if ($[99] !== onChange) {
-		t41 = (autoArchiveWorkers) => onChange({ autoArchiveWorkers });
-		$[99] = onChange;
-		$[100] = t41;
-	} else t41 = $[100];
-	let t42;
-	if ($[101] !== pending || $[102] !== t40 || $[103] !== t41 || $[104] !== value.autoArchiveWorkers) {
-		t42 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Switch, {
+	if ($[84] !== pending || $[85] !== policyOpen || $[86] !== t33 || $[87] !== t37 || $[88] !== t39) {
+		t40 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+			type: "button",
 			disabled: pending,
-			checked: t39,
-			label: t40,
-			onChange: t41
+			"aria-haspopup": "menu",
+			"aria-expanded": policyOpen,
+			"aria-label": t33,
+			onClick: t34,
+			className: "inline-flex h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-lg border border-(--dsw-alias-border-l3) bg-(--dsw-alias-bg-layer-2) pr-2 pl-2.5 text-xs leading-4 font-normal text-(--dsw-alias-label-primary) outline-none transition-colors hover:bg-(--dsw-alias-interactive-bg-hover) aria-[expanded=true]:bg-(--dsw-alias-interactive-bg-hover) focus-visible:ring-2 focus-visible:ring-(--dsw-alias-state-business-primary) disabled:cursor-default disabled:text-(--dsw-alias-label-dimmed)",
+			children: [t37, t39]
 		});
-		$[101] = pending;
-		$[102] = t40;
-		$[103] = t41;
-		$[104] = value.autoArchiveWorkers;
-		$[105] = t42;
-	} else t42 = $[105];
+		$[84] = pending;
+		$[85] = policyOpen;
+		$[86] = t33;
+		$[87] = t37;
+		$[88] = t39;
+		$[89] = t40;
+	} else t40 = $[89];
+	let t41;
+	if ($[90] !== inferredItems || $[91] !== policyOpen || $[92] !== t32 || $[93] !== t40 || $[94] !== value.inferred) {
+		t41 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Menu, {
+			open: policyOpen,
+			onClose: t30,
+			items: inferredItems,
+			selectedId: t31,
+			onSelect: t32,
+			align: "end",
+			side: "bottom",
+			portal: true,
+			anchor: t40
+		});
+		$[90] = inferredItems;
+		$[91] = policyOpen;
+		$[92] = t32;
+		$[93] = t40;
+		$[94] = value.inferred;
+		$[95] = t41;
+	} else t41 = $[95];
+	let t42;
+	if ($[96] !== t29 || $[97] !== t41) {
+		t42 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			className: "flex flex-wrap items-center justify-between gap-4 border-t border-(--dsw-alias-border-l3) px-5 py-4",
+			children: [t29, t41]
+		});
+		$[96] = t29;
+		$[97] = t41;
+		$[98] = t42;
+	} else t42 = $[98];
 	let t43;
-	if ($[106] !== t38 || $[107] !== t42) {
-		t43 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-			className: "flex items-start justify-between gap-5 border-t border-(--dsw-alias-border-l3) px-4 py-3",
-			children: [t38, t42]
+	if ($[99] !== t) {
+		t43 = t("settingAutoArchiveWorkers");
+		$[99] = t;
+		$[100] = t43;
+	} else t43 = $[100];
+	let t44;
+	if ($[101] !== t43) {
+		t44 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("h4", {
+			className: "m-0 text-[13px] leading-5 font-medium text-(--dsw-alias-label-primary)",
+			children: t43
 		});
-		$[106] = t38;
-		$[107] = t42;
-		$[108] = t43;
-	} else t43 = $[108];
-	const t44 = pending || !dirty;
+		$[101] = t43;
+		$[102] = t44;
+	} else t44 = $[102];
 	let t45;
-	if ($[109] !== t) {
-		t45 = t("settingDiscard");
-		$[109] = t;
-		$[110] = t45;
-	} else t45 = $[110];
+	if ($[103] !== t) {
+		t45 = t("settingAutoArchiveWorkersHelp");
+		$[103] = t;
+		$[104] = t45;
+	} else t45 = $[104];
 	let t46;
-	if ($[111] !== onDiscard || $[112] !== t44 || $[113] !== t45) {
-		t46 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+	if ($[105] !== t45) {
+		t46 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+			className: "m-0 mt-0.5 text-xs leading-5 text-(--dsw-alias-label-secondary)",
+			children: t45
+		});
+		$[105] = t45;
+		$[106] = t46;
+	} else t46 = $[106];
+	let t47;
+	if ($[107] !== t44 || $[108] !== t46) {
+		t47 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			className: "min-w-0",
+			children: [t44, t46]
+		});
+		$[107] = t44;
+		$[108] = t46;
+		$[109] = t47;
+	} else t47 = $[109];
+	const t48 = value.autoArchiveWorkers;
+	let t49;
+	if ($[110] !== t) {
+		t49 = t("settingAutoArchiveWorkers");
+		$[110] = t;
+		$[111] = t49;
+	} else t49 = $[111];
+	let t50;
+	if ($[112] !== onChange) {
+		t50 = (autoArchiveWorkers) => onChange({ autoArchiveWorkers });
+		$[112] = onChange;
+		$[113] = t50;
+	} else t50 = $[113];
+	let t51;
+	if ($[114] !== pending || $[115] !== t49 || $[116] !== t50 || $[117] !== value.autoArchiveWorkers) {
+		t51 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Switch, {
+			disabled: pending,
+			checked: t48,
+			label: t49,
+			onChange: t50
+		});
+		$[114] = pending;
+		$[115] = t49;
+		$[116] = t50;
+		$[117] = value.autoArchiveWorkers;
+		$[118] = t51;
+	} else t51 = $[118];
+	let t52;
+	if ($[119] !== t47 || $[120] !== t51) {
+		t52 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			className: "flex items-center justify-between gap-4 border-t border-(--dsw-alias-border-l3) px-5 py-4",
+			children: [t47, t51]
+		});
+		$[119] = t47;
+		$[120] = t51;
+		$[121] = t52;
+	} else t52 = $[121];
+	const t53 = pending || !dirty;
+	let t54;
+	if ($[122] !== t) {
+		t54 = t("settingDiscard");
+		$[122] = t;
+		$[123] = t54;
+	} else t54 = $[123];
+	let t55;
+	if ($[124] !== onDiscard || $[125] !== t53 || $[126] !== t54) {
+		t55 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
 			type: "button",
 			size: "sm",
 			variant: "ghost",
-			disabled: t44,
+			disabled: t53,
 			onClick: onDiscard,
-			children: t45
+			children: t54
 		});
-		$[111] = onDiscard;
-		$[112] = t44;
-		$[113] = t45;
-		$[114] = t46;
-	} else t46 = $[114];
-	const t47 = pending || !dirty || !valid;
-	const t48 = pending ? "channelSaving" : "settingSave";
-	let t49;
-	if ($[115] !== t || $[116] !== t48) {
-		t49 = t(t48);
-		$[115] = t;
-		$[116] = t48;
-		$[117] = t49;
-	} else t49 = $[117];
-	let t50;
-	if ($[118] !== t47 || $[119] !== t49) {
-		t50 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+		$[124] = onDiscard;
+		$[125] = t53;
+		$[126] = t54;
+		$[127] = t55;
+	} else t55 = $[127];
+	const t56 = pending || !dirty || !valid;
+	const t57 = pending ? "channelSaving" : "settingSave";
+	let t58;
+	if ($[128] !== t || $[129] !== t57) {
+		t58 = t(t57);
+		$[128] = t;
+		$[129] = t57;
+		$[130] = t58;
+	} else t58 = $[130];
+	let t59;
+	if ($[131] !== t56 || $[132] !== t58) {
+		t59 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
 			type: "submit",
 			size: "sm",
 			variant: "primary",
-			disabled: t47,
-			children: t49
+			disabled: t56,
+			children: t58
 		});
-		$[118] = t47;
-		$[119] = t49;
-		$[120] = t50;
-	} else t50 = $[120];
-	let t51;
-	if ($[121] !== t46 || $[122] !== t50) {
-		t51 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("footer", {
-			className: "flex flex-wrap items-center justify-end gap-2 border-t border-(--dsw-alias-border-l3) bg-(--dsw-alias-card-fill) px-4 py-2.5",
-			children: [t46, t50]
+		$[131] = t56;
+		$[132] = t58;
+		$[133] = t59;
+	} else t59 = $[133];
+	let t60;
+	if ($[134] !== t55 || $[135] !== t59) {
+		t60 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("footer", {
+			className: "flex items-center justify-end gap-2 border-t border-(--dsw-alias-border-l3) bg-(--dsw-alias-card-fill) px-5 py-3",
+			children: [t55, t59]
 		});
-		$[121] = t46;
-		$[122] = t50;
-		$[123] = t51;
-	} else t51 = $[123];
-	let t52;
-	if ($[124] !== t10 || $[125] !== t24 || $[126] !== t3 || $[127] !== t33 || $[128] !== t4 || $[129] !== t43 || $[130] !== t51) {
-		t52 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("form", {
+		$[134] = t55;
+		$[135] = t59;
+		$[136] = t60;
+	} else t60 = $[136];
+	let t61;
+	if ($[137] !== t11 || $[138] !== t24 || $[139] !== t4 || $[140] !== t42 || $[141] !== t5 || $[142] !== t52 || $[143] !== t60) {
+		t61 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("form", {
 			className: "overflow-hidden rounded-2xl border border-(--dsw-alias-border-l3) bg-(--dsw-alias-bg-layer-1)",
-			"aria-labelledby": t3,
-			onSubmit: t4,
+			"aria-labelledby": t4,
+			onSubmit: t5,
 			children: [
-				t10,
+				t11,
 				t24,
-				t33,
-				t43,
-				t51
+				t42,
+				t52,
+				t60
 			]
 		});
-		$[124] = t10;
-		$[125] = t24;
-		$[126] = t3;
-		$[127] = t33;
-		$[128] = t4;
-		$[129] = t43;
-		$[130] = t51;
-		$[131] = t52;
-	} else t52 = $[131];
-	return t52;
+		$[137] = t11;
+		$[138] = t24;
+		$[139] = t4;
+		$[140] = t42;
+		$[141] = t5;
+		$[142] = t52;
+		$[143] = t60;
+		$[144] = t61;
+	} else t61 = $[144];
+	return t61;
+}
+function _temp2$10(open) {
+	return !open;
 }
 function _temp$15(name) {
-	return /^[a-z0-9][\w.-]{0,254}$/i.test(name);
+	return name.trim();
 }
 // src/utils/repository.ts
 function parseGitRemote(value, site) {
@@ -63081,6 +64001,7 @@ function AddRepository() {
 		/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
 			size: "sm",
 			variant: "primary",
+			icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconPlusOutlineRegular, { size: 14 }),
 			onClick: () => {
 				setNotice("");
 				setError("");
@@ -63198,7 +64119,6 @@ function collectionReason(t, code) {
 	const key = COLLECTION_REASONS[code];
 	return key ? t(key) : code;
 }
-/** 网络抖动和中断是暂时的，不该当成采集失败长期挂在项目上。 */
 function transient(code) {
 	return code.startsWith("transport_unknown") || code === "interrupted";
 }
@@ -63282,14 +64202,14 @@ function Projects({ onNotice }) {
 		"aria-labelledby": id,
 		children: [
 			/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("header", {
-				className: "flex flex-wrap items-start justify-between gap-3 p-5 pb-4",
+				className: "flex flex-wrap items-start justify-between gap-3 px-5 py-4",
 				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 					className: "min-w-0",
 					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
 						className: "flex flex-wrap items-center gap-2",
 						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("h3", {
 							id,
-							className: "m-0 text-sm font-medium",
+							className: "m-0 text-sm font-medium text-(--dsw-alias-label-primary)",
 							children: t("settingProjects")
 						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Tag, {
 							tone: "quiet",
@@ -63299,7 +64219,7 @@ function Projects({ onNotice }) {
 							})
 						})]
 					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-						className: "m-0 mt-1.5 text-xs leading-5 text-(--dsw-alias-label-secondary)",
+						className: "m-0 mt-1 text-xs leading-5 text-(--dsw-alias-label-secondary)",
 						children: t("settingProjectsDescription")
 					})]
 				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
@@ -63307,6 +64227,7 @@ function Projects({ onNotice }) {
 					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(AddRepository, {}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
 						size: "sm",
 						variant: "outline",
+						icon: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconRefreshOutlineRegular, { size: 14 }),
 						disabled: refreshing || saving,
 						onClick: () => void refresh(),
 						children: t("settingRefresh")
@@ -63314,14 +64235,14 @@ function Projects({ onNotice }) {
 				})]
 			}),
 			/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-				className: "flex flex-wrap items-center justify-between gap-3 px-5 pb-4",
+				className: "flex flex-wrap items-center justify-between gap-3 border-t border-(--dsw-alias-border-l3) px-5 py-3",
 				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Input, {
 					type: "search",
 					"aria-label": t("settingSearchProjects"),
 					placeholder: t("settingSearchProjects"),
 					value: query,
 					onChange: (event) => setQuery(event.currentTarget.value),
-					className: "min-w-40 flex-1 !text-xs @min-[620px]:max-w-xs"
+					className: "min-w-44 flex-1 !text-xs @min-[620px]:max-w-xs"
 				}), refreshedAt && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("time", {
 					dateTime: refreshedAt,
 					title: refreshedAt,
@@ -63335,69 +64256,61 @@ function Projects({ onNotice }) {
 			}),
 			(error || loadError) && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 				role: "alert",
-				className: "px-5",
+				className: "m-0 px-5 pb-3 text-xs text-(--dsw-alias-state-error-primary)",
 				children: error || loadError?.message
 			}),
 			projects.isLoading ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 				role: "status",
-				className: "px-5 pb-4 text-xs leading-5 text-(--dsw-alias-label-secondary)",
+				className: "m-0 border-t border-(--dsw-alias-border-l3) px-5 py-4 text-xs leading-5 text-(--dsw-alias-label-secondary)",
 				children: "正在载入项目列表…"
 			}) : visible.length ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("ul", {
 				className: "m-0 list-none p-0",
 				children: visible.map((project_4) => {
-					const pathId = `${id}-path-${project_4.id}`;
+					const failure = project_4.collection ? collectionFailure(project_4.collection) : [];
+					const status = project_4.collection && (project_4.collection.ok || failure.length > 0) ? project_4.collection.ok ? t("settingCollectionOk", { time: new Date(project_4.collection.collectedAt).toLocaleTimeString() }) : t("settingCollectionFailed", {
+						reasons: failure.map((code) => collectionReason(t, code)).join("、"),
+						time: new Date(project_4.collection.collectedAt).toLocaleTimeString()
+					}) : null;
 					return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("li", {
-						className: "flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-(--dsw-alias-border-l3) px-5 py-4",
+						className: "flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-(--dsw-alias-border-l3) px-5 py-3.5",
 						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-							className: "flex min-w-0 flex-1 basis-48 items-start gap-2",
-							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("label", {
-								className: "flex size-6 shrink-0 cursor-pointer items-center justify-center",
-								children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("input", {
-									type: "checkbox",
-									disabled: saving || refreshing || !project_4.remoteUrl && !project_4.enabled,
-									checked: Boolean(project_4.enabled),
-									"aria-label": t("settingSelectProject", { name: project_4.name }),
-									"aria-describedby": pathId,
-									onChange: (event_0) => void toggle(project_4.id, event_0.currentTarget.checked),
-									className: "size-3 cursor-pointer accent-(--dsw-alias-state-business-primary)"
-								})
-							}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-								className: "min-w-0 pt-0.5",
-								children: [
-									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-										className: "truncate text-[13px] leading-5 font-medium text-(--dsw-alias-label-primary)",
-										children: project_4.name
-									}),
-									/* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-										id: pathId,
-										className: "m-0 mt-1 truncate font-mono text-[11px] leading-5 text-(--dsw-alias-label-tertiary)",
-										title: project_4.repository.webUrl,
-										children: `${project_4.repository.platform}:${project_4.repository.owner}/${project_4.repository.name}`
-									}),
-									project_4.collection && (project_4.collection.ok || collectionFailure(project_4.collection).length > 0) && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-										className: `m-0 mt-0.5 truncate text-[11px] leading-5 ${project_4.collection.ok ? "text-(--dsw-alias-label-tertiary)" : "text-(--dsw-alias-state-error-primary)"}`,
-										children: project_4.collection.ok ? t("settingCollectionOk", { time: new Date(project_4.collection.collectedAt).toLocaleTimeString() }) : t("settingCollectionFailed", {
-											reasons: collectionFailure(project_4.collection).map((code) => collectionReason(t, code)).join("、"),
-											time: new Date(project_4.collection.collectedAt).toLocaleTimeString()
-										})
-									})
-								]
-							})]
-						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
-							className: "ml-auto flex shrink-0 items-center gap-2",
-							children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)("a", {
+							className: "min-w-0 flex-1 basis-52",
+							children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("div", {
+								className: "truncate text-[13px] leading-5 font-medium text-(--dsw-alias-label-primary)",
+								children: project_4.name
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("a", {
 								href: project_4.repository.webUrl,
 								target: "_blank",
 								rel: "noopener noreferrer",
-								className: "inline-flex h-7 items-center rounded-lg border border-(--dsw-alias-border-l3) px-3 text-xs text-(--dsw-alias-label-primary) no-underline hover:bg-(--dsw-alias-card-fill) focus-visible:outline-2 focus-visible:outline-(--dsw-alias-state-business-primary)",
-								children: t("settingOpenRepository")
-							})
+								"aria-label": `${t("settingOpenRepository")} ${project_4.name}`,
+								title: project_4.repository.webUrl,
+								className: "mt-0.5 inline-flex max-w-full items-center gap-0.5 text-xs leading-4 text-(--dsw-alias-label-tertiary) no-underline transition-colors hover:text-(--dsw-alias-label-primary) focus-visible:rounded focus-visible:outline-2 focus-visible:outline-(--dsw-alias-state-business-primary)",
+								children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+									className: "truncate font-mono",
+									children: `${project_4.repository.platform}:${project_4.repository.owner}/${project_4.repository.name}`
+								}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.IconRightUpOutlineRegular, {
+									size: 12,
+									className: "shrink-0"
+								})]
+							})]
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+							className: "flex shrink-0 items-center gap-3",
+							children: [status && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+								title: status,
+								className: `max-w-72 truncate text-right text-xs leading-4 ${project_4.collection?.ok ? "text-(--dsw-alias-label-tertiary)" : "text-(--dsw-alias-state-error-primary)"}`,
+								children: status
+							}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Switch, {
+								disabled: saving || refreshing || !project_4.remoteUrl && !project_4.enabled,
+								checked: Boolean(project_4.enabled),
+								label: t("settingSelectProject", { name: project_4.name }),
+								onChange: (next) => void toggle(project_4.id, next)
+							})]
 						})]
 					}, project_4.id);
 				})
 			}) : /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Empty, {
 				compact: true,
-				className: "items-center !gap-2 border-t border-(--dsw-alias-border-l3) px-4 py-7 !text-center [&>p:first-of-type]:text-xs [&>p:first-of-type]:leading-4 [&>p:first-of-type]:font-medium [&>p:first-of-type]:text-(--dsw-alias-label-primary) [&>p:nth-of-type(2)]:text-(--dsw-alias-label-secondary)",
+				className: "items-center !gap-2 border-t border-(--dsw-alias-border-l3) px-4 py-8 !text-center [&>p:first-of-type]:text-xs [&>p:first-of-type]:leading-4 [&>p:first-of-type]:font-medium [&>p:first-of-type]:text-(--dsw-alias-label-primary) [&>p:nth-of-type(2)]:text-(--dsw-alias-label-secondary)",
 				title: t(normalized ? "settingNoMatchingProjects" : "settingNoProjects"),
 				description: t(normalized ? "settingNoMatchingProjectsHelp" : "settingNoProjectsHelp"),
 				children: normalized && /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
@@ -63411,8 +64324,158 @@ function Projects({ onNotice }) {
 	});
 }
 // src/client/pages/setting/components/runtime.tsx
+const EXECUTION_FIELDS = [{
+	key: "maxWorkers",
+	label: "settingMaxWorkers",
+	help: "settingMaxWorkersHelp",
+	unit: "settingWorkersUnit"
+}, {
+	key: "backgroundLimitMinutes",
+	label: "settingBackgroundLimit",
+	help: "settingBackgroundLimitHelp",
+	unit: "settingMinutesUnit"
+}];
+const AUTO_MERGE_LINES_FIELD = {
+	key: "autoMergeMaxLines",
+	label: "settingAutoMergeLines",
+	help: "settingAutoMergeLinesHelp",
+	unit: "settingLinesUnit"
+};
+const DELIVERY_FIELDS = [{
+	key: "deliveryMaxAttempts",
+	label: "settingDeliveryAttempts",
+	help: "settingDeliveryAttemptsHelp",
+	unit: "settingAttemptsUnit"
+}, {
+	key: "deliveryRetryCeilingSeconds",
+	label: "settingRetryCeiling",
+	help: "settingRetryCeilingHelp",
+	unit: "settingSecondsUnit"
+}];
+function NumericControl(t0) {
+	const $ = (0, import_dist.c)(39);
+	const { id, field, value, disabled, onChange } = t0;
+	const { t } = useTranslation();
+	const limits = LIMITS[field.key];
+	let t1;
+	if ($[0] !== limits.max || $[1] !== limits.min || $[2] !== value) {
+		t1 = !Number.isInteger(value) || value < limits.min || value > limits.max;
+		$[0] = limits.max;
+		$[1] = limits.min;
+		$[2] = value;
+		$[3] = t1;
+	} else t1 = $[3];
+	const invalid = t1;
+	let t2;
+	if ($[4] !== limits.max || $[5] !== limits.min || $[6] !== t) {
+		t2 = t("settingRange", {
+			min: limits.min,
+			max: limits.max
+		});
+		$[4] = limits.max;
+		$[5] = limits.min;
+		$[6] = t;
+		$[7] = t2;
+	} else t2 = $[7];
+	const rangeText = t2;
+	const t3 = `inline-flex h-8 w-28 items-center gap-2 rounded-lg border bg-(--dsw-alias-bg-layer-1) px-2.5 transition-colors focus-within:border-(--dsw-alias-state-business-primary) ${invalid && !disabled ? "border-(--dsw-alias-state-error-primary)" : "border-(--dsw-alias-border-l3)"} ${disabled ? "opacity-60" : ""}`;
+	let t4;
+	if ($[8] !== value) {
+		t4 = Number.isFinite(value) ? value : "";
+		$[8] = value;
+		$[9] = t4;
+	} else t4 = $[9];
+	const t5 = invalid && !disabled ? `${id}-help ${id}-range` : `${id}-help`;
+	const t6 = invalid && !disabled;
+	let t7;
+	if ($[10] !== onChange) {
+		t7 = (event) => onChange(event.currentTarget.value === "" ? NaN : Number(event.currentTarget.value));
+		$[10] = onChange;
+		$[11] = t7;
+	} else t7 = $[11];
+	let t8;
+	if ($[12] !== disabled || $[13] !== id || $[14] !== limits.max || $[15] !== limits.min || $[16] !== t4 || $[17] !== t5 || $[18] !== t6 || $[19] !== t7) {
+		t8 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("input", {
+			id,
+			type: "number",
+			min: limits.min,
+			max: limits.max,
+			step: 1,
+			required: true,
+			value: t4,
+			"aria-describedby": t5,
+			"aria-invalid": t6,
+			disabled,
+			onChange: t7,
+			className: "min-w-0 flex-1 [appearance:textfield] border-0 bg-transparent p-0 text-left font-[inherit] text-xs tabular-nums text-(--dsw-alias-label-primary) outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+		});
+		$[12] = disabled;
+		$[13] = id;
+		$[14] = limits.max;
+		$[15] = limits.min;
+		$[16] = t4;
+		$[17] = t5;
+		$[18] = t6;
+		$[19] = t7;
+		$[20] = t8;
+	} else t8 = $[20];
+	let t9;
+	if ($[21] !== field.unit || $[22] !== t) {
+		t9 = t(field.unit);
+		$[21] = field.unit;
+		$[22] = t;
+		$[23] = t9;
+	} else t9 = $[23];
+	let t10;
+	if ($[24] !== t9) {
+		t10 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+			className: "shrink-0 text-xs text-(--dsw-alias-label-tertiary) select-none",
+			children: t9
+		});
+		$[24] = t9;
+		$[25] = t10;
+	} else t10 = $[25];
+	let t11;
+	if ($[26] !== rangeText || $[27] !== t10 || $[28] !== t3 || $[29] !== t8) {
+		t11 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			title: rangeText,
+			className: t3,
+			children: [t8, t10]
+		});
+		$[26] = rangeText;
+		$[27] = t10;
+		$[28] = t3;
+		$[29] = t8;
+		$[30] = t11;
+	} else t11 = $[30];
+	let t12;
+	if ($[31] !== disabled || $[32] !== id || $[33] !== invalid || $[34] !== rangeText) {
+		t12 = invalid && !disabled && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+			id: `${id}-range`,
+			role: "alert",
+			className: "mt-1 text-[11px] text-(--dsw-alias-state-error-primary)",
+			children: rangeText
+		});
+		$[31] = disabled;
+		$[32] = id;
+		$[33] = invalid;
+		$[34] = rangeText;
+		$[35] = t12;
+	} else t12 = $[35];
+	let t13;
+	if ($[36] !== t11 || $[37] !== t12) {
+		t13 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			className: "flex shrink-0 flex-col items-end",
+			children: [t11, t12]
+		});
+		$[36] = t11;
+		$[37] = t12;
+		$[38] = t13;
+	} else t13 = $[38];
+	return t13;
+}
 function Runtime(t0) {
-	const $ = (0, import_dist.c)(94);
+	const $ = (0, import_dist.c)(86);
 	const { section, value, baseline, pending, failed, onChange, onDiscard, onSave } = t0;
 	const { t } = useTranslation();
 	const prefix = (0, react.useId)();
@@ -63453,339 +64516,271 @@ function Runtime(t0) {
 		$[10] = t3;
 	} else t3 = $[10];
 	const valid = t3;
+	const primaryFields = section === "execution" ? EXECUTION_FIELDS : DELIVERY_FIELDS;
 	let t4;
-	let t5;
-	let t6;
-	let t7;
-	let t8;
-	if ($[13] !== dirty || $[14] !== onChange || $[15] !== onSave || $[16] !== pending || $[17] !== prefix || $[18] !== section || $[19] !== t || $[20] !== valid || $[21] !== value) {
-		const fields = [
-			{
-				key: "maxWorkers",
-				label: "settingMaxWorkers",
-				help: "settingMaxWorkersHelp",
-				unit: "settingWorkersUnit"
-			},
-			{
-				key: "backgroundLimitMinutes",
-				label: "settingBackgroundLimit",
-				help: "settingBackgroundLimitHelp",
-				unit: "settingMinutesUnit"
-			},
-			{
-				key: "autoMergeMaxLines",
-				label: "settingAutoMergeLines",
-				help: "settingAutoMergeLinesHelp",
-				unit: "settingLinesUnit"
-			},
-			{
-				key: "deliveryMaxAttempts",
-				label: "settingDeliveryAttempts",
-				help: "settingDeliveryAttemptsHelp",
-				unit: "settingAttemptsUnit"
-			},
-			{
-				key: "deliveryRetryCeilingSeconds",
-				label: "settingRetryCeiling",
-				help: "settingRetryCeilingHelp",
-				unit: "settingSecondsUnit"
-			}
-		];
-		t4 = "overflow-hidden rounded-2xl border border-(--dsw-alias-border-l3) bg-(--dsw-alias-bg-layer-1)";
-		if ($[27] !== dirty || $[28] !== onSave || $[29] !== pending || $[30] !== section || $[31] !== valid || $[32] !== value) {
-			t5 = (event) => {
-				event.preventDefault();
-				if (valid && dirty && !pending) onSave(Object.fromEntries(GROUPS[section].map((key_1) => [key_1, value[key_1]])));
-			};
-			$[27] = dirty;
-			$[28] = onSave;
-			$[29] = pending;
-			$[30] = section;
-			$[31] = valid;
-			$[32] = value;
-			$[33] = t5;
-		} else t5 = $[33];
-		t6 = `${prefix}-runtime`;
-		const t9 = `${prefix}-runtime`;
-		const t10 = section === "execution" ? "settingExecution" : "settingDelivery";
-		let t11;
-		if ($[34] !== t || $[35] !== t10) {
-			t11 = t(t10);
-			$[34] = t;
-			$[35] = t10;
-			$[36] = t11;
-		} else t11 = $[36];
-		let t12;
-		if ($[37] !== t11 || $[38] !== t9) {
-			t12 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("h3", {
-				id: t9,
-				className: "m-0 text-sm font-medium",
-				children: t11
-			});
-			$[37] = t11;
-			$[38] = t9;
-			$[39] = t12;
-		} else t12 = $[39];
-		const t13 = section === "execution" ? "settingExecutionDescription" : "settingDeliveryDescription";
-		let t14;
-		if ($[40] !== t || $[41] !== t13) {
-			t14 = t(t13);
-			$[40] = t;
-			$[41] = t13;
-			$[42] = t14;
-		} else t14 = $[42];
-		let t15;
-		if ($[43] !== t14) {
-			t15 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-				className: "m-0 mt-1.5 text-xs leading-5 text-(--dsw-alias-label-secondary)",
-				children: t14
-			});
-			$[43] = t14;
-			$[44] = t15;
-		} else t15 = $[44];
-		if ($[45] !== t12 || $[46] !== t15) {
-			t7 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("header", {
-				className: "px-4 py-3",
-				children: [t12, t15]
-			});
-			$[45] = t12;
-			$[46] = t15;
-			$[47] = t7;
-		} else t7 = $[47];
-		t8 = fields.filter((field) => GROUPS[section].includes(field.key)).map((field_0) => {
-			const limits = LIMITS[field_0.key];
-			const current = value[field_0.key];
-			const disabled = pending || field_0.key === "autoMergeMaxLines" && !value.autoMerge;
-			const invalid = !Number.isInteger(current) || current < limits.min || current > limits.max;
-			const id = `${prefix}-${field_0.key}`;
-			return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-				className: "flex flex-wrap items-start justify-between gap-x-5 gap-y-3 border-t border-(--dsw-alias-border-l3) px-4 py-3",
-				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-					className: "min-w-0 flex-1 basis-52",
-					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("label", {
-						htmlFor: id,
-						className: "text-xs font-medium",
-						children: t(field_0.label)
-					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-						id: `${id}-help`,
-						className: "m-0 mt-1.5 max-w-lg text-xs leading-5 text-(--dsw-alias-label-secondary)",
-						children: t(field_0.help)
-					})]
-				}), /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-					className: "w-36 shrink-0",
-					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-						className: "flex items-center gap-2",
-						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Input, {
-							id,
-							type: "number",
-							min: limits.min,
-							max: limits.max,
-							step: 1,
-							required: true,
-							value: Number.isFinite(current) ? current : "",
-							"aria-describedby": `${id}-help ${id}-range`,
-							"aria-invalid": invalid && !disabled,
-							disabled,
-							onChange: (event_0) => onChange({ [field_0.key]: event_0.currentTarget.value === "" ? NaN : Number(event_0.currentTarget.value) }),
-							className: "w-24 !text-xs"
-						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-							className: "text-xs text-(--dsw-alias-label-tertiary)",
-							children: t(field_0.unit)
-						})]
-					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-						id: `${id}-range`,
-						className: `mt-1.5 block text-[11px] ${invalid && !disabled ? "text-(--dsw-alias-state-error-primary)" : "text-(--dsw-alias-label-tertiary)"}`,
-						children: t("settingRange", {
-							min: limits.min,
-							max: limits.max
-						})
-					})]
-				})]
-			}, field_0.key);
-		});
+	if ($[13] !== dirty || $[14] !== onSave || $[15] !== pending || $[16] !== section || $[17] !== valid || $[18] !== value) {
+		t4 = (event) => {
+			event.preventDefault();
+			if (valid && dirty && !pending) onSave(Object.fromEntries(GROUPS[section].map((key_1) => [key_1, value[key_1]])));
+		};
 		$[13] = dirty;
-		$[14] = onChange;
-		$[15] = onSave;
-		$[16] = pending;
-		$[17] = prefix;
-		$[18] = section;
-		$[19] = t;
-		$[20] = valid;
-		$[21] = value;
-		$[22] = t4;
-		$[23] = t5;
-		$[24] = t6;
-		$[25] = t7;
-		$[26] = t8;
-	} else {
-		t4 = $[22];
-		t5 = $[23];
-		t6 = $[24];
-		t7 = $[25];
-		t8 = $[26];
-	}
+		$[14] = onSave;
+		$[15] = pending;
+		$[16] = section;
+		$[17] = valid;
+		$[18] = value;
+		$[19] = t4;
+	} else t4 = $[19];
+	const t5 = `${prefix}-runtime`;
+	const t6 = `${prefix}-runtime`;
+	const t7 = section === "execution" ? "settingExecution" : "settingDelivery";
+	let t8;
+	if ($[20] !== t || $[21] !== t7) {
+		t8 = t(t7);
+		$[20] = t;
+		$[21] = t7;
+		$[22] = t8;
+	} else t8 = $[22];
 	let t9;
-	if ($[48] !== onChange || $[49] !== pending || $[50] !== section || $[51] !== t || $[52] !== value.autoMerge) {
-		t9 = section === "execution" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-			className: "flex items-start justify-between gap-5 border-t border-(--dsw-alias-border-l3) px-4 py-3",
+	if ($[23] !== t6 || $[24] !== t8) {
+		t9 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("h3", {
+			id: t6,
+			className: "m-0 text-sm font-medium text-(--dsw-alias-label-primary)",
+			children: t8
+		});
+		$[23] = t6;
+		$[24] = t8;
+		$[25] = t9;
+	} else t9 = $[25];
+	const t10 = section === "execution" ? "settingExecutionDescription" : "settingDeliveryDescription";
+	let t11;
+	if ($[26] !== t || $[27] !== t10) {
+		t11 = t(t10);
+		$[26] = t;
+		$[27] = t10;
+		$[28] = t11;
+	} else t11 = $[28];
+	let t12;
+	if ($[29] !== t11) {
+		t12 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+			className: "m-0 mt-1 text-xs leading-5 text-(--dsw-alias-label-secondary)",
+			children: t11
+		});
+		$[29] = t11;
+		$[30] = t12;
+	} else t12 = $[30];
+	let t13;
+	if ($[31] !== t12 || $[32] !== t9) {
+		t13 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("header", {
+			className: "px-5 py-4",
+			children: [t9, t12]
+		});
+		$[31] = t12;
+		$[32] = t9;
+		$[33] = t13;
+	} else t13 = $[33];
+	let t14;
+	if ($[34] !== onChange || $[35] !== pending || $[36] !== prefix || $[37] !== primaryFields || $[38] !== t || $[39] !== value) {
+		let t15;
+		if ($[41] !== onChange || $[42] !== pending || $[43] !== prefix || $[44] !== t || $[45] !== value) {
+			t15 = (field) => {
+				const id = `${prefix}-${field.key}`;
+				return /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					className: "flex flex-wrap items-center justify-between gap-4 border-t border-(--dsw-alias-border-l3) px-5 py-4",
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+						className: "min-w-0 flex-1 basis-52",
+						children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("label", {
+							htmlFor: id,
+							className: "text-[13px] leading-5 font-medium text-(--dsw-alias-label-primary)",
+							children: t(field.label)
+						}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+							id: `${id}-help`,
+							className: "m-0 mt-0.5 text-xs leading-5 text-(--dsw-alias-label-secondary)",
+							children: t(field.help)
+						})]
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(NumericControl, {
+						id,
+						field,
+						value: value[field.key],
+						disabled: pending,
+						onChange: (next) => onChange({ [field.key]: next })
+					})]
+				}, field.key);
+			};
+			$[41] = onChange;
+			$[42] = pending;
+			$[43] = prefix;
+			$[44] = t;
+			$[45] = value;
+			$[46] = t15;
+		} else t15 = $[46];
+		t14 = primaryFields.map(t15);
+		$[34] = onChange;
+		$[35] = pending;
+		$[36] = prefix;
+		$[37] = primaryFields;
+		$[38] = t;
+		$[39] = value;
+		$[40] = t14;
+	} else t14 = $[40];
+	let t15;
+	if ($[47] !== onChange || $[48] !== pending || $[49] !== prefix || $[50] !== section || $[51] !== t || $[52] !== value.autoMerge || $[53] !== value.autoMergeMaxLines) {
+		t15 = section === "execution" && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			className: "border-t border-(--dsw-alias-border-l3) px-5 py-4",
 			children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-				className: "min-w-0",
-				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("h4", {
-					className: "m-0 text-xs font-medium",
-					children: t("settingAutoMerge")
-				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-					className: "m-0 mt-1.5 max-w-lg text-xs leading-5 text-(--dsw-alias-label-secondary)",
-					children: t("settingAutoMergeHelp")
+				className: "flex items-center justify-between gap-4",
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					className: "min-w-0",
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("h4", {
+						className: "m-0 text-[13px] leading-5 font-medium text-(--dsw-alias-label-primary)",
+						children: t("settingAutoMerge")
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+						className: "m-0 mt-0.5 text-xs leading-5 text-(--dsw-alias-label-secondary)",
+						children: t("settingAutoMergeHelp")
+					})]
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Switch, {
+					disabled: pending,
+					checked: value.autoMerge,
+					label: t("settingAutoMerge"),
+					onChange: (autoMerge) => onChange({ autoMerge })
 				})]
-			}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Switch, {
-				disabled: pending,
-				checked: value.autoMerge,
-				label: t("settingAutoMerge"),
-				onChange: (autoMerge) => onChange({ autoMerge })
+			}), value.autoMerge && /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+				className: "mt-3 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-(--dsw-alias-border-l3) bg-(--dsw-alias-card-fill) px-3.5 py-3",
+				children: [/* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+					className: "min-w-0 flex-1 basis-48",
+					children: [/* @__PURE__ */ (0, react_jsx_runtime.jsx)("label", {
+						htmlFor: `${prefix}-${AUTO_MERGE_LINES_FIELD.key}`,
+						className: "text-xs leading-5 font-medium text-(--dsw-alias-label-primary)",
+						children: t(AUTO_MERGE_LINES_FIELD.label)
+					}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+						id: `${prefix}-${AUTO_MERGE_LINES_FIELD.key}-help`,
+						className: "m-0 text-[11px] leading-4 text-(--dsw-alias-label-secondary)",
+						children: t(AUTO_MERGE_LINES_FIELD.help)
+					})]
+				}), /* @__PURE__ */ (0, react_jsx_runtime.jsx)(NumericControl, {
+					id: `${prefix}-${AUTO_MERGE_LINES_FIELD.key}`,
+					field: AUTO_MERGE_LINES_FIELD,
+					value: value.autoMergeMaxLines,
+					disabled: pending,
+					onChange: (next_0) => onChange({ autoMergeMaxLines: next_0 })
+				})]
 			})]
 		});
-		$[48] = onChange;
-		$[49] = pending;
+		$[47] = onChange;
+		$[48] = pending;
+		$[49] = prefix;
 		$[50] = section;
 		$[51] = t;
 		$[52] = value.autoMerge;
-		$[53] = t9;
-	} else t9 = $[53];
-	let t10;
-	if ($[54] !== failed || $[55] !== t) {
-		t10 = failed && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+		$[53] = value.autoMergeMaxLines;
+		$[54] = t15;
+	} else t15 = $[54];
+	let t16;
+	if ($[55] !== failed || $[56] !== t) {
+		t16 = failed && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 			role: "alert",
-			className: "px-4",
+			className: "m-0 px-5 pb-3 text-xs text-(--dsw-alias-state-error-primary)",
 			children: t("settingSaveFailed")
 		});
-		$[54] = failed;
-		$[55] = t;
-		$[56] = t10;
-	} else t10 = $[56];
-	let t11;
-	if ($[57] !== t) {
-		t11 = t("settingPersistenceOnly");
-		$[57] = t;
-		$[58] = t11;
-	} else t11 = $[58];
-	let t12;
-	if ($[59] !== t11) {
-		t12 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-			className: "m-0 text-[11px] leading-5 text-(--dsw-alias-label-tertiary)",
-			children: t11
-		});
-		$[59] = t11;
-		$[60] = t12;
-	} else t12 = $[60];
-	let t13;
-	if ($[61] !== dirty || $[62] !== t || $[63] !== valid) {
-		t13 = dirty && !valid && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+		$[55] = failed;
+		$[56] = t;
+		$[57] = t16;
+	} else t16 = $[57];
+	let t17;
+	if ($[58] !== dirty || $[59] !== t || $[60] !== valid) {
+		t17 = dirty && !valid && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 			role: "status",
-			className: "m-0 mt-1 text-[11px] leading-5 text-(--dsw-alias-state-error-primary)",
+			className: "m-0 mr-auto text-xs text-(--dsw-alias-state-error-primary)",
 			children: t("settingInvalid")
 		});
-		$[61] = dirty;
+		$[58] = dirty;
+		$[59] = t;
+		$[60] = valid;
+		$[61] = t17;
+	} else t17 = $[61];
+	const t18 = pending || !dirty;
+	let t19;
+	if ($[62] !== t) {
+		t19 = t("settingDiscard");
 		$[62] = t;
-		$[63] = valid;
-		$[64] = t13;
-	} else t13 = $[64];
-	let t14;
-	if ($[65] !== t12 || $[66] !== t13) {
-		t14 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-			className: "min-w-0 flex-1 basis-60",
-			children: [t12, t13]
-		});
-		$[65] = t12;
-		$[66] = t13;
-		$[67] = t14;
-	} else t14 = $[67];
-	const t15 = pending || !dirty;
-	let t16;
-	if ($[68] !== t) {
-		t16 = t("settingDiscard");
-		$[68] = t;
-		$[69] = t16;
-	} else t16 = $[69];
-	let t17;
-	if ($[70] !== onDiscard || $[71] !== t15 || $[72] !== t16) {
-		t17 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+		$[63] = t19;
+	} else t19 = $[63];
+	let t20;
+	if ($[64] !== onDiscard || $[65] !== t18 || $[66] !== t19) {
+		t20 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
 			type: "button",
 			size: "sm",
 			variant: "ghost",
-			disabled: t15,
+			disabled: t18,
 			onClick: onDiscard,
-			children: t16
+			children: t19
 		});
-		$[70] = onDiscard;
-		$[71] = t15;
-		$[72] = t16;
-		$[73] = t17;
-	} else t17 = $[73];
-	const t18 = pending || !dirty || !valid;
-	let t19;
-	if ($[74] !== t) {
-		t19 = t("settingSave");
-		$[74] = t;
-		$[75] = t19;
-	} else t19 = $[75];
-	let t20;
-	if ($[76] !== t18 || $[77] !== t19) {
-		t20 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
+		$[64] = onDiscard;
+		$[65] = t18;
+		$[66] = t19;
+		$[67] = t20;
+	} else t20 = $[67];
+	const t21 = pending || !dirty || !valid;
+	const t22 = pending ? "channelSaving" : "settingSave";
+	let t23;
+	if ($[68] !== t || $[69] !== t22) {
+		t23 = t(t22);
+		$[68] = t;
+		$[69] = t22;
+		$[70] = t23;
+	} else t23 = $[70];
+	let t24;
+	if ($[71] !== t21 || $[72] !== t23) {
+		t24 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(_deepseek_ai_dsh_client_ui_primitives.Button, {
 			type: "submit",
 			size: "sm",
 			variant: "primary",
-			disabled: t18,
-			children: t19
+			disabled: t21,
+			children: t23
 		});
-		$[76] = t18;
-		$[77] = t19;
-		$[78] = t20;
-	} else t20 = $[78];
-	let t21;
-	if ($[79] !== t17 || $[80] !== t20) {
-		t21 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-			className: "flex items-center gap-2",
-			children: [t17, t20]
-		});
-		$[79] = t17;
-		$[80] = t20;
-		$[81] = t21;
-	} else t21 = $[81];
-	let t22;
-	if ($[82] !== t14 || $[83] !== t21) {
-		t22 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("footer", {
-			className: "flex flex-wrap items-center justify-between gap-3 border-t border-(--dsw-alias-border-l3) bg-(--dsw-alias-card-fill) px-4 py-2.5",
-			children: [t14, t21]
-		});
-		$[82] = t14;
-		$[83] = t21;
-		$[84] = t22;
-	} else t22 = $[84];
-	let t23;
-	if ($[85] !== t10 || $[86] !== t22 || $[87] !== t4 || $[88] !== t5 || $[89] !== t6 || $[90] !== t7 || $[91] !== t8 || $[92] !== t9) {
-		t23 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("form", {
-			className: t4,
-			onSubmit: t5,
-			"aria-labelledby": t6,
+		$[71] = t21;
+		$[72] = t23;
+		$[73] = t24;
+	} else t24 = $[73];
+	let t25;
+	if ($[74] !== t17 || $[75] !== t20 || $[76] !== t24) {
+		t25 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("footer", {
+			className: "flex flex-wrap items-center justify-end gap-3 border-t border-(--dsw-alias-border-l3) bg-(--dsw-alias-card-fill) px-5 py-3",
 			children: [
-				t7,
-				t8,
-				t9,
-				t10,
-				t22
+				t17,
+				t20,
+				t24
 			]
 		});
-		$[85] = t10;
-		$[86] = t22;
-		$[87] = t4;
-		$[88] = t5;
-		$[89] = t6;
-		$[90] = t7;
-		$[91] = t8;
-		$[92] = t9;
-		$[93] = t23;
-	} else t23 = $[93];
-	return t23;
+		$[74] = t17;
+		$[75] = t20;
+		$[76] = t24;
+		$[77] = t25;
+	} else t25 = $[77];
+	let t26;
+	if ($[78] !== t13 || $[79] !== t14 || $[80] !== t15 || $[81] !== t16 || $[82] !== t25 || $[83] !== t4 || $[84] !== t5) {
+		t26 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("form", {
+			className: "overflow-hidden rounded-2xl border border-(--dsw-alias-border-l3) bg-(--dsw-alias-bg-layer-1)",
+			onSubmit: t4,
+			"aria-labelledby": t5,
+			children: [
+				t13,
+				t14,
+				t15,
+				t16,
+				t25
+			]
+		});
+		$[78] = t13;
+		$[79] = t14;
+		$[80] = t15;
+		$[81] = t16;
+		$[82] = t25;
+		$[83] = t4;
+		$[84] = t5;
+		$[85] = t26;
+	} else t26 = $[85];
+	return t26;
 }
 // src/client/pages/setting/page.tsx
 const NUMERIC = [
@@ -63821,7 +64816,7 @@ function numbersValid(value) {
 	});
 }
 function Setting() {
-	const $ = (0, import_dist.c)(176);
+	const $ = (0, import_dist.c)(162);
 	const { t } = useTranslation();
 	const activeSection = useStore(_temp$14);
 	const { setSettingSection } = useActions();
@@ -63974,14 +64969,8 @@ function Setting() {
 		$[26] = t13;
 	} else t13 = $[26];
 	const deliveryDirty = t13;
-	let t14;
-	if ($[27] !== draft) {
-		t14 = draft !== null && !numbersValid(draft);
-		$[27] = draft;
-		$[28] = t14;
-	} else t14 = $[28];
-	const invalid = t14;
 	const id = (0, react.useId)();
+	let t14;
 	let t15;
 	let t16;
 	let t17;
@@ -63992,44 +64981,43 @@ function Setting() {
 	let t22;
 	let t23;
 	let t24;
-	let t25;
-	if ($[29] !== activeSection || $[30] !== baseline || $[31] !== change || $[32] !== deliveryDirty || $[33] !== discard || $[34] !== draft || $[35] !== executionDirty || $[36] !== failed || $[37] !== generalDirty || $[38] !== id || $[39] !== invalid || $[40] !== notice || $[41] !== save || $[42] !== saveSetting || $[43] !== setSettingSection || $[44] !== setting.error || $[45] !== t) {
+	if ($[27] !== activeSection || $[28] !== baseline || $[29] !== change || $[30] !== deliveryDirty || $[31] !== discard || $[32] !== draft || $[33] !== executionDirty || $[34] !== failed || $[35] !== generalDirty || $[36] !== id || $[37] !== notice || $[38] !== save || $[39] !== saveSetting || $[40] !== setSettingSection || $[41] !== setting.error || $[42] !== t) {
 		const notices = {
 			saved: "settingSaved",
 			refreshed: "settingRefreshed",
 			project: "settingProjectSaved"
 		};
 		let content;
+		let t25;
 		let t26;
 		let t27;
 		let t28;
-		let t29;
-		if ($[57] !== activeSection || $[58] !== baseline || $[59] !== change || $[60] !== deliveryDirty || $[61] !== discard || $[62] !== draft || $[63] !== executionDirty || $[64] !== failed || $[65] !== generalDirty || $[66] !== id || $[67] !== save || $[68] !== saveSetting || $[69] !== setSettingSection || $[70] !== setting.error || $[71] !== t) {
+		if ($[54] !== activeSection || $[55] !== baseline || $[56] !== change || $[57] !== deliveryDirty || $[58] !== discard || $[59] !== draft || $[60] !== executionDirty || $[61] !== failed || $[62] !== generalDirty || $[63] !== id || $[64] !== save || $[65] !== saveSetting || $[66] !== setSettingSection || $[67] !== setting.error || $[68] !== t) {
 			const sections = [
 				{
 					value: "general",
 					label: "settingGeneral",
-					icon: TasksIcon
+					icon: _deepseek_ai_dsh_client_ui_primitives.IconSettingsOutlineRegular
 				},
 				{
 					value: "projects",
 					label: "settingProjects",
-					icon: GitBranchIcon
+					icon: _deepseek_ai_dsh_client_ui_primitives.IconBranchOutlineRegular
 				},
 				{
 					value: "agents",
 					label: "settingAgents",
-					icon: AgentIcon
+					icon: _deepseek_ai_dsh_client_ui_primitives.IconAgentPresetOutlineRegular
 				},
 				{
 					value: "execution",
 					label: "settingExecution",
-					icon: TasksIcon
+					icon: _deepseek_ai_dsh_client_ui_primitives.IconSlidersTwoOutlineRegular
 				},
 				{
 					value: "delivery",
 					label: "settingDelivery",
-					icon: ActivityIcon
+					icon: _deepseek_ai_dsh_client_ui_primitives.IconSendOutlineRegular
 				}
 			];
 			const dirty = {
@@ -64040,434 +65028,396 @@ function Setting() {
 				delivery: deliveryDirty
 			};
 			if (setting.error) {
-				const t30 = setting.error.message || "设置加载失败";
-				let t31;
-				if ($[81] !== t30) {
-					t31 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+				const t29 = setting.error.message || "设置加载失败";
+				let t30;
+				if ($[78] !== t29) {
+					t30 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 						role: "alert",
 						className: "m-0 text-xs leading-5 text-(--dsw-alias-state-error-primary)",
-						children: t30
+						children: t29
 					});
-					$[81] = t30;
-					$[82] = t31;
-				} else t31 = $[82];
-				content = t31;
+					$[78] = t29;
+					$[79] = t30;
+				} else t30 = $[79];
+				content = t30;
 			} else if (!draft || !baseline) {
-				let t30;
-				if ($[83] === Symbol.for("react.memo_cache_sentinel")) {
-					t30 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+				let t29;
+				if ($[80] === Symbol.for("react.memo_cache_sentinel")) {
+					t29 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 						role: "status",
 						className: "m-0 text-xs leading-5 text-(--dsw-alias-label-secondary)",
 						children: "正在载入设置…"
 					});
-					$[83] = t30;
-				} else t30 = $[83];
-				content = t30;
+					$[80] = t29;
+				} else t29 = $[80];
+				content = t29;
 			} else {
-				const t30 = failed === "general";
+				const t29 = failed === "general";
+				let t30;
+				if ($[81] !== discard) {
+					t30 = () => discard("general");
+					$[81] = discard;
+					$[82] = t30;
+				} else t30 = $[82];
 				let t31;
-				if ($[84] !== discard) {
-					t31 = () => discard("general");
-					$[84] = discard;
-					$[85] = t31;
-				} else t31 = $[85];
+				if ($[83] !== save) {
+					t31 = (patch_1) => save(patch_1, "general");
+					$[83] = save;
+					$[84] = t31;
+				} else t31 = $[84];
 				let t32;
-				if ($[86] !== save) {
-					t32 = (patch_1) => save(patch_1, "general");
-					$[86] = save;
-					$[87] = t32;
-				} else t32 = $[87];
-				let t33;
-				if ($[88] !== baseline || $[89] !== change || $[90] !== draft || $[91] !== saveSetting.isPending || $[92] !== t30 || $[93] !== t31 || $[94] !== t32) {
-					t33 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Case, {
+				if ($[85] !== baseline || $[86] !== change || $[87] !== draft || $[88] !== saveSetting.isPending || $[89] !== t29 || $[90] !== t30 || $[91] !== t31) {
+					t32 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Case, {
 						cond: "general",
 						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(General, {
 							value: draft,
 							baseline,
 							pending: saveSetting.isPending,
-							failed: t30,
+							failed: t29,
 							onChange: change,
-							onDiscard: t31,
-							onSave: t32
+							onDiscard: t30,
+							onSave: t31
 						})
 					});
-					$[88] = baseline;
-					$[89] = change;
-					$[90] = draft;
-					$[91] = saveSetting.isPending;
-					$[92] = t30;
-					$[93] = t31;
-					$[94] = t32;
-					$[95] = t33;
-				} else t33 = $[95];
-				let t34;
-				if ($[96] === Symbol.for("react.memo_cache_sentinel")) {
-					t34 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Case, {
+					$[85] = baseline;
+					$[86] = change;
+					$[87] = draft;
+					$[88] = saveSetting.isPending;
+					$[89] = t29;
+					$[90] = t30;
+					$[91] = t31;
+					$[92] = t32;
+				} else t32 = $[92];
+				let t33;
+				if ($[93] === Symbol.for("react.memo_cache_sentinel")) {
+					t33 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Case, {
 						cond: "projects",
 						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Projects, { onNotice: setNotice })
 					});
-					$[96] = t34;
-				} else t34 = $[96];
-				let t35;
-				if ($[97] === Symbol.for("react.memo_cache_sentinel")) {
-					t35 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Case, {
+					$[93] = t33;
+				} else t33 = $[93];
+				let t34;
+				if ($[94] === Symbol.for("react.memo_cache_sentinel")) {
+					t34 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Case, {
 						cond: "agents",
 						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Agents, {})
 					});
-					$[97] = t35;
-				} else t35 = $[97];
-				const t36 = failed === "execution";
+					$[94] = t34;
+				} else t34 = $[94];
+				const t35 = failed === "execution";
+				let t36;
+				if ($[95] !== discard) {
+					t36 = () => discard("execution");
+					$[95] = discard;
+					$[96] = t36;
+				} else t36 = $[96];
 				let t37;
-				if ($[98] !== discard) {
-					t37 = () => discard("execution");
-					$[98] = discard;
-					$[99] = t37;
-				} else t37 = $[99];
+				if ($[97] !== save) {
+					t37 = (patch_2) => save(patch_2, "execution");
+					$[97] = save;
+					$[98] = t37;
+				} else t37 = $[98];
 				let t38;
-				if ($[100] !== save) {
-					t38 = (patch_2) => save(patch_2, "execution");
-					$[100] = save;
-					$[101] = t38;
-				} else t38 = $[101];
-				let t39;
-				if ($[102] !== baseline || $[103] !== change || $[104] !== draft || $[105] !== saveSetting.isPending || $[106] !== t36 || $[107] !== t37 || $[108] !== t38) {
-					t39 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Case, {
+				if ($[99] !== baseline || $[100] !== change || $[101] !== draft || $[102] !== saveSetting.isPending || $[103] !== t35 || $[104] !== t36 || $[105] !== t37) {
+					t38 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Case, {
 						cond: "execution",
 						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Runtime, {
 							section: "execution",
 							value: draft,
 							baseline,
 							pending: saveSetting.isPending,
-							failed: t36,
+							failed: t35,
 							onChange: change,
-							onDiscard: t37,
-							onSave: t38
+							onDiscard: t36,
+							onSave: t37
 						}, "execution")
 					});
-					$[102] = baseline;
-					$[103] = change;
-					$[104] = draft;
-					$[105] = saveSetting.isPending;
-					$[106] = t36;
-					$[107] = t37;
-					$[108] = t38;
-					$[109] = t39;
-				} else t39 = $[109];
-				const t40 = failed === "delivery";
+					$[99] = baseline;
+					$[100] = change;
+					$[101] = draft;
+					$[102] = saveSetting.isPending;
+					$[103] = t35;
+					$[104] = t36;
+					$[105] = t37;
+					$[106] = t38;
+				} else t38 = $[106];
+				const t39 = failed === "delivery";
+				let t40;
+				if ($[107] !== discard) {
+					t40 = () => discard("delivery");
+					$[107] = discard;
+					$[108] = t40;
+				} else t40 = $[108];
 				let t41;
-				if ($[110] !== discard) {
-					t41 = () => discard("delivery");
-					$[110] = discard;
-					$[111] = t41;
-				} else t41 = $[111];
+				if ($[109] !== save) {
+					t41 = (patch_3) => save(patch_3, "delivery");
+					$[109] = save;
+					$[110] = t41;
+				} else t41 = $[110];
 				let t42;
-				if ($[112] !== save) {
-					t42 = (patch_3) => save(patch_3, "delivery");
-					$[112] = save;
-					$[113] = t42;
-				} else t42 = $[113];
-				let t43;
-				if ($[114] !== baseline || $[115] !== change || $[116] !== draft || $[117] !== saveSetting.isPending || $[118] !== t40 || $[119] !== t41 || $[120] !== t42) {
-					t43 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Case, {
+				if ($[111] !== baseline || $[112] !== change || $[113] !== draft || $[114] !== saveSetting.isPending || $[115] !== t39 || $[116] !== t40 || $[117] !== t41) {
+					t42 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Case, {
 						cond: "delivery",
 						children: /* @__PURE__ */ (0, react_jsx_runtime.jsx)(Runtime, {
 							section: "delivery",
 							value: draft,
 							baseline,
 							pending: saveSetting.isPending,
-							failed: t40,
+							failed: t39,
 							onChange: change,
-							onDiscard: t41,
-							onSave: t42
+							onDiscard: t40,
+							onSave: t41
 						}, "delivery")
 					});
-					$[114] = baseline;
-					$[115] = change;
-					$[116] = draft;
-					$[117] = saveSetting.isPending;
-					$[118] = t40;
-					$[119] = t41;
-					$[120] = t42;
-					$[121] = t43;
-				} else t43 = $[121];
-				let t44;
-				if ($[122] !== activeSection || $[123] !== t33 || $[124] !== t39 || $[125] !== t43) {
-					t44 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(Switch$2, {
+					$[111] = baseline;
+					$[112] = change;
+					$[113] = draft;
+					$[114] = saveSetting.isPending;
+					$[115] = t39;
+					$[116] = t40;
+					$[117] = t41;
+					$[118] = t42;
+				} else t42 = $[118];
+				let t43;
+				if ($[119] !== activeSection || $[120] !== t32 || $[121] !== t38 || $[122] !== t42) {
+					t43 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(Switch$3, {
 						value: activeSection,
 						children: [
+							t32,
 							t33,
 							t34,
-							t35,
-							t39,
-							t43
+							t38,
+							t42
 						]
 					});
-					$[122] = activeSection;
-					$[123] = t33;
-					$[124] = t39;
-					$[125] = t43;
-					$[126] = t44;
-				} else t44 = $[126];
-				content = t44;
+					$[119] = activeSection;
+					$[120] = t32;
+					$[121] = t38;
+					$[122] = t42;
+					$[123] = t43;
+				} else t43 = $[123];
+				content = t43;
 			}
-			t23 = "@container flex min-w-0 flex-col gap-4 pb-8";
-			if ($[127] !== t) {
-				t24 = t("tabSettings");
-				$[127] = t;
-				$[128] = t24;
-			} else t24 = $[128];
+			t22 = "@container flex min-w-0 flex-col gap-5 pb-10";
+			if ($[124] !== t) {
+				t23 = t("tabSettings");
+				$[124] = t;
+				$[125] = t23;
+			} else t23 = $[125];
+			let t29;
+			if ($[126] !== t) {
+				t29 = t("tabSettings");
+				$[126] = t;
+				$[127] = t29;
+			} else t29 = $[127];
 			let t30;
-			if ($[129] !== t) {
-				t30 = t("tabSettings");
-				$[129] = t;
-				$[130] = t30;
-			} else t30 = $[130];
+			if ($[128] !== t29) {
+				t30 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("h2", {
+					className: "m-0 text-base font-medium text-(--dsw-alias-label-primary)",
+					children: t29
+				});
+				$[128] = t29;
+				$[129] = t30;
+			} else t30 = $[129];
 			let t31;
-			if ($[131] !== t30) {
-				t31 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("h2", {
-					className: "m-0 text-base font-medium",
-					children: t30
-				});
-				$[131] = t30;
-				$[132] = t31;
-			} else t31 = $[132];
+			if ($[130] !== t) {
+				t31 = t("settingDescription");
+				$[130] = t;
+				$[131] = t31;
+			} else t31 = $[131];
 			let t32;
-			if ($[133] !== t) {
-				t32 = t("settingDescription");
-				$[133] = t;
-				$[134] = t32;
-			} else t32 = $[134];
-			let t33;
-			if ($[135] !== t32) {
-				t33 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-					className: "m-0 mt-1.5 text-[13px] leading-5 text-(--dsw-alias-label-secondary)",
-					children: t32
+			if ($[132] !== t31) {
+				t32 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+					className: "m-0 mt-1 text-[13px] leading-5 text-(--dsw-alias-label-secondary)",
+					children: t31
 				});
-				$[135] = t32;
-				$[136] = t33;
-			} else t33 = $[136];
-			if ($[137] !== t31 || $[138] !== t33) {
-				t25 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("header", {
+				$[132] = t31;
+				$[133] = t32;
+			} else t32 = $[133];
+			if ($[134] !== t30 || $[135] !== t32) {
+				t24 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("header", {
 					className: "flex flex-wrap items-start justify-between gap-3",
-					children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", { children: [t31, t33] })
+					children: /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", { children: [t30, t32] })
 				});
-				$[137] = t31;
-				$[138] = t33;
-				$[139] = t25;
-			} else t25 = $[139];
-			t21 = "grid min-w-0 gap-4 @min-[740px]:grid-cols-[160px_minmax(0,1fr)] @min-[940px]:gap-5";
-			t29 = "self-start @min-[740px]:sticky @min-[740px]:top-4";
-			if ($[140] !== t) {
-				t26 = t("settingNavigation");
-				$[140] = t;
-				$[141] = t26;
-			} else t26 = $[141];
-			t27 = "flex flex-wrap gap-1 rounded-xl bg-(--dsw-alias-card-fill) p-1 @min-[740px]:flex-col @min-[740px]:bg-transparent @min-[740px]:p-0";
-			t28 = sections.map((section_1) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
+				$[134] = t30;
+				$[135] = t32;
+				$[136] = t24;
+			} else t24 = $[136];
+			t20 = "grid min-w-0 gap-5 @min-[740px]:grid-cols-[172px_minmax(0,1fr)] @min-[940px]:gap-6";
+			t28 = "self-start @min-[740px]:sticky @min-[740px]:top-4";
+			if ($[137] !== t) {
+				t25 = t("settingNavigation");
+				$[137] = t;
+				$[138] = t25;
+			} else t25 = $[138];
+			t26 = "flex flex-wrap gap-1 rounded-xl bg-(--dsw-alias-card-fill) p-1 @min-[740px]:flex-col @min-[740px]:bg-transparent @min-[740px]:p-0";
+			t27 = sections.map((section_1) => /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("button", {
 				id: `${id}-${section_1.value}`,
 				type: "button",
 				"aria-current": activeSection === section_1.value ? "page" : void 0,
 				"aria-controls": `${id}-content`,
 				onClick: () => setSettingSection(section_1.value),
-				className: `flex cursor-pointer items-center gap-2.5 rounded-lg border-0 px-3 py-2.5 text-left font-[inherit] text-xs outline-none transition-colors focus-visible:outline-2 focus-visible:outline-(--dsw-alias-state-business-primary) ${activeSection === section_1.value ? "bg-(--dsw-alias-card-fill) font-medium text-(--dsw-alias-label-primary)" : "bg-transparent text-(--dsw-alias-label-secondary) hover:bg-(--dsw-alias-card-fill)"}`,
+				className: `flex cursor-pointer items-center gap-2.5 rounded-lg border-0 px-3 py-2 text-left font-[inherit] text-[13px] leading-5 outline-none transition-colors focus-visible:outline-2 focus-visible:outline-(--dsw-alias-state-business-primary) ${activeSection === section_1.value ? "bg-(--dsw-alias-card-fill) font-medium text-(--dsw-alias-label-primary)" : "bg-transparent text-(--dsw-alias-label-secondary) hover:bg-(--dsw-alias-card-fill)"}`,
 				children: [
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(section_1.icon, {
-						width: 16,
-						height: 16
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)(section_1.icon, { size: 16 }),
+					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
+						className: "truncate",
+						children: t(section_1.label)
 					}),
-					/* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", { children: t(section_1.label) }),
 					dirty[section_1.value] && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
 						className: "ml-auto size-1.5 rounded-full bg-(--dsw-alias-state-business-primary)",
 						"aria-label": t("settingUnsaved")
 					})
 				]
 			}, section_1.value));
-			$[57] = activeSection;
-			$[58] = baseline;
-			$[59] = change;
-			$[60] = deliveryDirty;
-			$[61] = discard;
-			$[62] = draft;
-			$[63] = executionDirty;
-			$[64] = failed;
-			$[65] = generalDirty;
-			$[66] = id;
-			$[67] = save;
-			$[68] = saveSetting;
-			$[69] = setSettingSection;
-			$[70] = setting.error;
-			$[71] = t;
-			$[72] = content;
-			$[73] = t21;
-			$[74] = t23;
-			$[75] = t24;
-			$[76] = t25;
-			$[77] = t26;
-			$[78] = t27;
-			$[79] = t28;
-			$[80] = t29;
+			$[54] = activeSection;
+			$[55] = baseline;
+			$[56] = change;
+			$[57] = deliveryDirty;
+			$[58] = discard;
+			$[59] = draft;
+			$[60] = executionDirty;
+			$[61] = failed;
+			$[62] = generalDirty;
+			$[63] = id;
+			$[64] = save;
+			$[65] = saveSetting;
+			$[66] = setSettingSection;
+			$[67] = setting.error;
+			$[68] = t;
+			$[69] = content;
+			$[70] = t20;
+			$[71] = t22;
+			$[72] = t23;
+			$[73] = t24;
+			$[74] = t25;
+			$[75] = t26;
+			$[76] = t27;
+			$[77] = t28;
 		} else {
-			content = $[72];
-			t21 = $[73];
-			t23 = $[74];
-			t24 = $[75];
-			t25 = $[76];
-			t26 = $[77];
-			t27 = $[78];
-			t28 = $[79];
-			t29 = $[80];
+			content = $[69];
+			t20 = $[70];
+			t22 = $[71];
+			t23 = $[72];
+			t24 = $[73];
+			t25 = $[74];
+			t26 = $[75];
+			t27 = $[76];
+			t28 = $[77];
 		}
-		let t30;
-		if ($[142] !== t26 || $[143] !== t27 || $[144] !== t28) {
-			t30 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("nav", {
-				"aria-label": t26,
-				className: t27,
-				children: t28
+		let t29;
+		if ($[139] !== t25 || $[140] !== t26 || $[141] !== t27) {
+			t29 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("nav", {
+				"aria-label": t25,
+				className: t26,
+				children: t27
 			});
-			$[142] = t26;
-			$[143] = t27;
-			$[144] = t28;
-			$[145] = t30;
-		} else t30 = $[145];
-		if ($[146] !== t29 || $[147] !== t30) {
-			t22 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("aside", {
-				className: t29,
-				children: t30
+			$[139] = t25;
+			$[140] = t26;
+			$[141] = t27;
+			$[142] = t29;
+		} else t29 = $[142];
+		if ($[143] !== t28 || $[144] !== t29) {
+			t21 = /* @__PURE__ */ (0, react_jsx_runtime.jsx)("aside", {
+				className: t28,
+				children: t29
 			});
-			$[146] = t29;
-			$[147] = t30;
-			$[148] = t22;
-		} else t22 = $[148];
-		t15 = `${id}-content`;
-		t16 = "region";
-		t17 = `${id}-${activeSection}`;
-		t18 = "flex min-w-0 flex-col gap-4";
-		t19 = content;
-		t20 = invalid ? /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
-			role: "alert",
-			className: "m-0 text-xs text-(--dsw-alias-state-error-primary)",
-			children: t("settingInvalid")
-		}) : notice && !failed && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
+			$[143] = t28;
+			$[144] = t29;
+			$[145] = t21;
+		} else t21 = $[145];
+		t14 = `${id}-content`;
+		t15 = "region";
+		t16 = `${id}-${activeSection}`;
+		t17 = "flex min-w-0 flex-col gap-3";
+		t18 = content;
+		t19 = notice && !failed && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("p", {
 			role: "status",
 			className: "m-0 text-xs leading-5 text-(--dsw-alias-label-secondary)",
 			children: t(notices[notice])
 		});
-		$[29] = activeSection;
-		$[30] = baseline;
-		$[31] = change;
-		$[32] = deliveryDirty;
-		$[33] = discard;
-		$[34] = draft;
-		$[35] = executionDirty;
-		$[36] = failed;
-		$[37] = generalDirty;
-		$[38] = id;
-		$[39] = invalid;
-		$[40] = notice;
-		$[41] = save;
-		$[42] = saveSetting;
-		$[43] = setSettingSection;
-		$[44] = setting.error;
-		$[45] = t;
-		$[46] = t15;
-		$[47] = t16;
-		$[48] = t17;
-		$[49] = t18;
-		$[50] = t19;
-		$[51] = t20;
-		$[52] = t21;
-		$[53] = t22;
-		$[54] = t23;
-		$[55] = t24;
-		$[56] = t25;
+		$[27] = activeSection;
+		$[28] = baseline;
+		$[29] = change;
+		$[30] = deliveryDirty;
+		$[31] = discard;
+		$[32] = draft;
+		$[33] = executionDirty;
+		$[34] = failed;
+		$[35] = generalDirty;
+		$[36] = id;
+		$[37] = notice;
+		$[38] = save;
+		$[39] = saveSetting;
+		$[40] = setSettingSection;
+		$[41] = setting.error;
+		$[42] = t;
+		$[43] = t14;
+		$[44] = t15;
+		$[45] = t16;
+		$[46] = t17;
+		$[47] = t18;
+		$[48] = t19;
+		$[49] = t20;
+		$[50] = t21;
+		$[51] = t22;
+		$[52] = t23;
+		$[53] = t24;
 	} else {
-		t15 = $[46];
-		t16 = $[47];
-		t17 = $[48];
-		t18 = $[49];
-		t19 = $[50];
-		t20 = $[51];
-		t21 = $[52];
-		t22 = $[53];
-		t23 = $[54];
-		t24 = $[55];
-		t25 = $[56];
+		t14 = $[43];
+		t15 = $[44];
+		t16 = $[45];
+		t17 = $[46];
+		t18 = $[47];
+		t19 = $[48];
+		t20 = $[49];
+		t21 = $[50];
+		t22 = $[51];
+		t23 = $[52];
+		t24 = $[53];
 	}
+	let t25;
+	if ($[146] !== t14 || $[147] !== t15 || $[148] !== t16 || $[149] !== t17 || $[150] !== t18 || $[151] !== t19) {
+		t25 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			id: t14,
+			role: t15,
+			"aria-labelledby": t16,
+			className: t17,
+			children: [t18, t19]
+		});
+		$[146] = t14;
+		$[147] = t15;
+		$[148] = t16;
+		$[149] = t17;
+		$[150] = t18;
+		$[151] = t19;
+		$[152] = t25;
+	} else t25 = $[152];
 	let t26;
-	if ($[149] !== t) {
-		t26 = t("settingPreview");
-		$[149] = t;
-		$[150] = t26;
-	} else t26 = $[150];
-	let t27;
-	if ($[151] !== deliveryDirty || $[152] !== executionDirty || $[153] !== generalDirty || $[154] !== t) {
-		t27 = (generalDirty || executionDirty || deliveryDirty) && /* @__PURE__ */ (0, react_jsx_runtime.jsx)("span", {
-			className: "ml-1",
-			children: t("settingUnsaved")
+	if ($[153] !== t20 || $[154] !== t21 || $[155] !== t25) {
+		t26 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
+			className: t20,
+			children: [t21, t25]
 		});
-		$[151] = deliveryDirty;
-		$[152] = executionDirty;
-		$[153] = generalDirty;
-		$[154] = t;
-		$[155] = t27;
-	} else t27 = $[155];
-	let t28;
-	if ($[156] !== t26 || $[157] !== t27) {
-		t28 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("p", {
-			className: "m-0 text-[11px] leading-5 text-(--dsw-alias-label-tertiary)",
-			children: [t26, t27]
-		});
+		$[153] = t20;
+		$[154] = t21;
+		$[155] = t25;
 		$[156] = t26;
-		$[157] = t27;
-		$[158] = t28;
-	} else t28 = $[158];
-	let t29;
-	if ($[159] !== t15 || $[160] !== t16 || $[161] !== t17 || $[162] !== t18 || $[163] !== t19 || $[164] !== t20 || $[165] !== t28) {
-		t29 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-			id: t15,
-			role: t16,
-			"aria-labelledby": t17,
-			className: t18,
-			children: [
-				t19,
-				t20,
-				t28
-			]
+	} else t26 = $[156];
+	let t27;
+	if ($[157] !== t22 || $[158] !== t23 || $[159] !== t24 || $[160] !== t26) {
+		t27 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
+			className: t22,
+			"aria-label": t23,
+			children: [t24, t26]
 		});
-		$[159] = t15;
-		$[160] = t16;
-		$[161] = t17;
-		$[162] = t18;
-		$[163] = t19;
-		$[164] = t20;
-		$[165] = t28;
-		$[166] = t29;
-	} else t29 = $[166];
-	let t30;
-	if ($[167] !== t21 || $[168] !== t22 || $[169] !== t29) {
-		t30 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("div", {
-			className: t21,
-			children: [t22, t29]
-		});
-		$[167] = t21;
-		$[168] = t22;
-		$[169] = t29;
-		$[170] = t30;
-	} else t30 = $[170];
-	let t31;
-	if ($[171] !== t23 || $[172] !== t24 || $[173] !== t25 || $[174] !== t30) {
-		t31 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)("section", {
-			className: t23,
-			"aria-label": t24,
-			children: [t25, t30]
-		});
-		$[171] = t23;
-		$[172] = t24;
-		$[173] = t25;
-		$[174] = t30;
-		$[175] = t31;
-	} else t31 = $[175];
-	return t31;
+		$[157] = t22;
+		$[158] = t23;
+		$[159] = t24;
+		$[160] = t26;
+		$[161] = t27;
+	} else t27 = $[161];
+	return t27;
 }
 function _temp3$5(input) {
 	return patchApiSupermeshSetting(input);
@@ -68625,7 +69575,7 @@ function Panel$1() {
 	} else t35 = $[64];
 	let t36;
 	if ($[65] !== page || $[66] !== t30) {
-		t36 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(Switch$2, {
+		t36 = /* @__PURE__ */ (0, react_jsx_runtime.jsxs)(Switch$3, {
 			value: page,
 			children: [
 				t27,
