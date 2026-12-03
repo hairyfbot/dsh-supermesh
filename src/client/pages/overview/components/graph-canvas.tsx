@@ -6,7 +6,7 @@ import type { AgentGraphEdge, GraphNode } from '@/client/types'
 import { Button, IconRightUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useEffect, useRef } from 'react'
 import { AgentIcon, ChannelsIcon, FitViewIcon, MaximizeIcon, MinimizeIcon, SupermeshIcon, TasksIcon, ZoomInIcon, ZoomOutIcon } from '@/client/components/icons'
-import { AGENT_GRAPH, AGENT_GRAPH_EDGE_COLORS } from '@/client/config/constants'
+import { AGENT_GRAPH } from '@/client/config/constants'
 import { useDshContext } from '@/client/hooks/use-dsh-context'
 import { useActions, useStore } from '@/client/hooks/use-store'
 import { useTranslation } from '@/client/hooks/use-translation'
@@ -230,17 +230,6 @@ export function GraphCanvas({
             icon={fullscreen ? <MinimizeIcon width={16} height={16} /> : <MaximizeIcon width={16} height={16} />}
           />
         </div>
-      </div>
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-(--dsw-alias-border-l3) px-5 py-3 text-[11px] text-(--dsw-alias-label-tertiary)">
-        <span>{t('graphHint')}</span>
-        <span className="ml-auto flex gap-3">
-          {(['flow', 'association', 'dependency'] as const).map(kind => (
-            <span key={kind} className="flex items-center gap-1.5">
-              <span className="h-px w-4" style={{ background: AGENT_GRAPH_EDGE_COLORS[kind] }} />
-              {t(kind === 'flow' ? 'graphFlow' : kind === 'association' ? 'graphAssociation' : 'graphDependency')}
-            </span>
-          ))}
-        </span>
       </div>
       {selected && (
         <div className="border-t border-(--dsw-alias-border-l3) px-5 py-3 text-xs">
