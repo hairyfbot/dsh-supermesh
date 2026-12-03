@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller'
+import type { SessionHeader } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-query'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { randomUUID } from 'node:crypto'
@@ -27,6 +28,8 @@ const workerExcludedPresets = new Set(['cordis'])
 
 const registered = new Set<string>()
 const activeWorkers = new Set<string>()
+const persistedMetaCache = new Map<string, { header: SessionHeader, preset: string | null, expiresAt: number }>()
+const PERSISTED_META_TTL_MS = 15_000
 let controller = new AbortController()
 let stopped = false
 
@@ -87,8 +90,10 @@ export const session = defineService({
       throw new Error('session_busy')
     controller = new AbortController()
     stopped = false
+    persistedMetaCache.clear()
     return async () => {
       stopped = true
+      persistedMetaCache.clear()
       controller.abort(new Error('session_stopped'))
       await Promise.allSettled([singlet.drain()])
     }
@@ -98,17 +103,32 @@ export const session = defineService({
     const sid = SessionId(id)
     if (ctx.workspaceRegistry.archivedSessionIds.includes(sid))
       return null
-    let header
-    let preset
-    try {
-      const snapshot = await ctx.sessionQuery.readSession(sid)
-      header = snapshot.session
-      preset = ctx.agentPresets.presetForSession(Session.create(sid, snapshot.events, snapshot.session))
+    let header: SessionHeader
+    let preset: string | null
+    const live = ctx.agents.get(sid)
+    if (live) {
+      header = live.session.header
+      preset = ctx.agentPresets.composedPreset(live.ctx) ?? ctx.agentPresets.presetForSession(live.session)
     }
-    catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'SESSION_QUERY_SESSION_NOT_FOUND')
-        return null
-      throw error
+    else {
+      const cached = persistedMetaCache.get(id)
+      if (cached && cached.expiresAt > Date.now()) {
+        header = cached.header
+        preset = cached.preset
+      }
+      else {
+        try {
+          const snapshot = await ctx.sessionQuery.readSession(sid)
+          header = snapshot.session
+          preset = ctx.agentPresets.presetForSession(Session.create(sid, snapshot.events, snapshot.session))
+          persistedMetaCache.set(id, { header, preset, expiresAt: Date.now() + PERSISTED_META_TTL_MS })
+        }
+        catch (error) {
+          if (error instanceof Error && 'code' in error && error.code === 'SESSION_QUERY_SESSION_NOT_FOUND')
+            return null
+          throw error
+        }
+      }
     }
     if (header.origin === 'subagent' || header.parentSession)
       return null

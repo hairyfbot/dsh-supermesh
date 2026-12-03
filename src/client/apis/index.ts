@@ -80,8 +80,9 @@ export async function getApiSupermeshTicket(query?: Types.GetApiSupermeshTicketQ
 }
 
 /** @method get */
-export async function getApiSupermeshTicketCount(config?: RequestInit) {
-  const response = await fetch("/api/supermesh/ticket/count", {
+export async function getApiSupermeshTicketCount(query?: Types.GetApiSupermeshTicketCountQuery, config?: RequestInit) {
+  const querystr = new URLSearchParams(Object.entries(query || {}));
+  const response = await fetch(`/api/supermesh/ticket/count?${querystr}`, {
     ...config,
   });
   if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);

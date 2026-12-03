@@ -4,10 +4,19 @@ export type PatchApiSupermeshProjectidResponse = { updatedAt: string; name: stri
 export type PutApiSupermeshProjectidSessionResponse = { sessionId: string };
 export type PostApiSupermeshProjectidOpeningResponse = { opened: true };
 export type PostApiSupermeshRepositoryResponse = { project: { updatedAt: string; name: string; id: string; enabled: number; createdAt: string; workspaceId: string; directory: string; remoteUrl: null | string; orchestratorSessionId: null | string }; workspaceId: string };
-export type GetApiSupermeshTicketResponse = { data: { updatedAt: string; description: null | string; status: "done" | "queued" | "running" | "idle" | "review" | "completed" | "cancelled"; id: string; createdAt: string; channelId: string; projectId: string; title: string; startedAt: null | string; endedAt: null | string; prUrl: null | string; prState: null | "closed" | "open" | "merged"; ciState: null | "pending" | "running" | "passing" | "failing"; paused: number; prepareError: null | string }[]; total: number; page: number; pageSize: number };
+export type GetApiSupermeshTicketResponse = { data: { channelName: null | string; projectName: null | string; activeSessionId: null | string; activeSessionStatus: null | string; latestTriggerRef: null | string; latestTriggerKind: null | string; updatedAt: string; description: null | string; status: "done" | "queued" | "running" | "idle" | "review" | "completed" | "cancelled"; id: string; createdAt: string; channelId: string; projectId: string; title: string; startedAt: null | string; endedAt: null | string; prUrl: null | string; prState: null | "closed" | "open" | "merged"; ciState: null | "pending" | "running" | "passing" | "failing"; paused: number; prepareError: null | string }[]; total: number; page: number; pageSize: number };
 export type GetApiSupermeshTicketQueryPage = undefined | string;
 export type GetApiSupermeshTicketQueryPageSize = undefined | string;
+export type GetApiSupermeshTicketQueryQuery = undefined | string;
+export type GetApiSupermeshTicketQueryChannel = undefined | string;
+export type GetApiSupermeshTicketQueryProjectId = undefined | string;
+export type GetApiSupermeshTicketQueryStatus = undefined | string;
+export type GetApiSupermeshTicketQueryHasPrOnly = undefined | string;
 export type GetApiSupermeshTicketCountResponse = { all: number; added: number; inProgress: number; completed: number; blocked: number };
+export type GetApiSupermeshTicketCountQueryQuery = undefined | string;
+export type GetApiSupermeshTicketCountQueryChannel = undefined | string;
+export type GetApiSupermeshTicketCountQueryProjectId = undefined | string;
+export type GetApiSupermeshTicketCountQueryHasPrOnly = undefined | string;
 export type GetApiSupermeshTicketCurrentResponse = { updatedAt: string; description: null | string; status: "done" | "queued" | "running" | "idle" | "review" | "completed" | "cancelled"; id: string; createdAt: string; channelId: string; projectId: string; title: string; startedAt: null | string; endedAt: null | string; prUrl: null | string; prState: null | "closed" | "open" | "merged"; ciState: null | "pending" | "running" | "passing" | "failing"; paused: number; prepareError: null | string }[];
 export type GetApiSupermeshTicketidResponse = {
   ticket: { updatedAt: string; description: null | string; status: "done" | "queued" | "running" | "idle" | "review" | "completed" | "cancelled"; id: string; createdAt: string; channelId: string; projectId: string; title: string; startedAt: null | string; endedAt: null | string; prUrl: null | string; prState: null | "closed" | "open" | "merged"; ciState: null | "pending" | "running" | "passing" | "failing"; paused: number; prepareError: null | string };
@@ -308,6 +317,17 @@ export interface PostApiSupermeshProjectidOpeningPath {
 export interface GetApiSupermeshTicketQuery {
   page?: GetApiSupermeshTicketQueryPage;
   pageSize?: GetApiSupermeshTicketQueryPageSize;
+  query?: GetApiSupermeshTicketQueryQuery;
+  channel?: GetApiSupermeshTicketQueryChannel;
+  projectId?: GetApiSupermeshTicketQueryProjectId;
+  status?: GetApiSupermeshTicketQueryStatus;
+  hasPrOnly?: GetApiSupermeshTicketQueryHasPrOnly;
+}
+export interface GetApiSupermeshTicketCountQuery {
+  query?: GetApiSupermeshTicketCountQueryQuery;
+  channel?: GetApiSupermeshTicketCountQueryChannel;
+  projectId?: GetApiSupermeshTicketCountQueryProjectId;
+  hasPrOnly?: GetApiSupermeshTicketCountQueryHasPrOnly;
 }
 export interface GetApiSupermeshTicketidPath {
   id: string;
