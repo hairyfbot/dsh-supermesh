@@ -92,6 +92,7 @@ describe('supermesh services composed with the installed official runtime', () =
     ['ticketArchive', 'a ticket that reached a terminal state archives its ended worker sessions and skips them when archiving is off'],
     ['workerRedispatch', 'a requeued worker receives the dispatch prompt again instead of being deduplicated by request id'],
     ['workerRestart', 'a restart reuses the persisted worker session instead of recreating the worker and re-running the ticket'],
+    ['legacyWorkerResume', 'a worker session recorded under the removed worker preset still resumes with its injected report tool'],
     ['workerRestartWithoutWorktree', 'a restart resumes a persisted worker in the project directory without sending another dispatch prompt'],
     ['workerRestartBeforeDispatch', 'a restart before the first prompt re-queues the worker so the full instructions are delivered exactly once'],
     ['workerDispatchNotice', 'a dispatchable ticket only notifies the project orchestrator once instead of creating a worker itself'],

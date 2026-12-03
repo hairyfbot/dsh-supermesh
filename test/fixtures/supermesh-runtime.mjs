@@ -35,6 +35,7 @@ const { WebServer } = await import('@deepseek-ai/dsh-host-webserver')
 const { SessionId } = await import('@deepseek-ai/dsh-session')
 const { server } = await import('@/server/index.ts')
 const { session } = await import('@/service/session.ts')
+const { legacyWorkerPreset } = await import('@/ai/worker/legacy.ts')
 const { inbox } = await import('@/service/inbox.ts')
 const { db } = await import('@/database/index.ts')
 const { storage } = await import('@/storage/index.ts')
@@ -806,6 +807,32 @@ const cases = {
     assert.equal(resumed.session.id, dispatched.session.id, '恢复必须续在同一个会话 id 上')
   },
   workerRestartWithoutWorktree: () => cases.workerRestart(false),
+  /**
+   * 0.0.25 的 Worker 会话把 `worker` 记在会话头上；升级后必须还能恢复，
+   * 且仍由 agent/created 注入 report 与 Worker 提示词。新 Worker 不选这个预设。
+   */
+  async legacyWorkerResume() {
+    const p = await project('legacy-worker-project')
+    await db.insertInto('channel').values({ id: 'github', name: 'GitHub', enabled: 0, host: null, createdAt: now }).onConflict(oc => oc.column('id').doNothing()).execute()
+    const ticketId = 'legacy-worker-ticket'
+    await db.ticket.create({ id: ticketId, projectId: p.id, channelId: 'github', title: '兼容旧 Worker 预设', description: null, status: 'review', createdAt: now, updatedAt: now, startedAt: now, endedAt: null, prUrl: null, prState: null, ciState: null, paused: 0, prepareError: null })
+    const worker = await db.worker.queue(ticketId, p.id)
+    await db.worker.start(worker.id, now)
+    await runtime.ctx.agentPresets.register({ id: legacyWorkerPreset.id, plugins: [] })
+    session.register('worker')
+    await runtime.ctx.sessionController.create({ sessionId: SessionId(worker.id), cwd: p.directory, agentPreset: 'worker' })
+    await runtime.close()
+    runtime = await start()
+    await runtime.ctx.agentPresets.register({ id: legacyWorkerPreset.id, plugins: [] })
+    session.register('worker')
+    assert.notEqual(await session.resolve(worker.id), null, '旧 Worker 会话必须先能按数据库记录解析')
+    const agent = await session.activate(worker.id)
+    assert.equal(runtime.ctx.agentPresets.composedPreset(agent.ctx), 'worker', '恢复后的 Agent 仍运行旧 worker 预设')
+    const { assembleContextFor } = await import('@deepseek-ai/dsh-agent')
+    const prompt = await agent.ctx.systemPrompt.assemble(assembleContextFor(agent))
+    assert.equal(prompt.sections.some(section => section.name === 'supermesh:worker' && section.text.length > 0), true, '旧 Worker 会话仍收到注入的 Worker 提示词')
+    assert.equal(prompt.tools.some(tool => tool.name === 'report'), true, '旧 Worker 会话仍收到 report 工具')
+  },
   /**
    * 重启前还没投递过派工指令：会话是空的，恢复只能补发一次完整指令，
    * 不能只发恢复提示让 Worker 连票号都不知道。
