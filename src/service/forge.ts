@@ -48,7 +48,7 @@ export const forge = defineService({
         return
       reconciled.add(ticket.id)
       // 回合结束才回读日志：工具结果阶段只读已经折好的绑定，别把整份日志翻一遍。
-      await attach(ticket, await evidenceOf(source, project, ticket, event.type === 'turn/end', true))
+      await attach(ticket, await evidenceOf(source, project, ticket, worker.branch ?? null, event.type === 'turn/end', true))
     }
     catch (error) {
       getServerContext<Context>(server).logger.warn('supermesh: forge binding failed for %s: %s', source.id, error instanceof Error ? error.message : String(error))
@@ -70,21 +70,40 @@ export const forge = defineService({
       if (!source)
         continue
       try {
-        await attach(ticket, await evidenceOf(source, project, ticket, true, false))
+        await attach(ticket, await evidenceOf(source, project, ticket, worker.branch ?? null, true, false))
       }
       catch (error) {
         getServerContext<Context>(server).logger.warn('supermesh: forge backfill failed for %s: %s', ticket.id, error instanceof Error ? error.message : String(error))
       }
     }
   },
+  /**
+   * Worker 在 report 里带上的变更请求地址：会话证据链漏掉时靠它兜底挂票。
+   * 地址必须属于这张票的项目仓库，否则什么都不写。
+   */
+  async bind(ticketId: string, url: string): Promise<boolean> {
+    const target = url.trim()
+    if (!target)
+      return false
+    const ticket = await db.ticket.findById(ticketId)
+    if (!ticket || ['done', 'completed', 'cancelled'].includes(ticket.status))
+      return false
+    if (ticket.prUrl === target)
+      return true
+    const project = await db.project.findById(ticket.projectId)
+    if (!project?.enabled || !(await changeRequestOf(ticket, project, target)))
+      return false
+    await attach(ticket, [target])
+    return (await db.ticket.findById(ticket.id))?.prUrl === target
+  },
 })
 
 /** 回合结束才回读整份会话日志；只有活着的会话才值得让官方按分支反查。 */
-async function evidenceOf(source: Session, project: Project, ticket: Ticket, settled: boolean, live: boolean): Promise<string[]> {
+async function evidenceOf(source: Session, project: Project, ticket: Ticket, branch: string | null, settled: boolean, live: boolean): Promise<string[]> {
   if (ticket.channelId === 'github')
-    return githubUrls(source, project, settled, live)
+    return githubUrls(source, project, branch, settled, live)
   if (ticket.channelId === 'gitlab' && settled)
-    return gitlabUrls(source, project)
+    return gitlabUrls(source, project, branch)
   return []
 }
 
@@ -94,14 +113,19 @@ async function evidenceOf(source: Session, project: Project, ticket: Ticket, set
  * `bash` / `pwsh`，Worker 在程序模式下用 `run_code` 调 shell 时它看不到，
  * 所以再叠一份会话自己的 shell 证据；官方绑定在前，仍是权威来源。
  */
-async function githubUrls(source: Session, project: Project, settled: boolean, live: boolean): Promise<string[]> {
+async function githubUrls(source: Session, project: Project, branch: string | null, settled: boolean, live: boolean): Promise<string[]> {
   const service = getServerContext<Context>(server).forgeSession
   const repository = project.remoteUrl ? githubResource.of(project.remoteUrl) : null
-  const evidence = settled && repository ? githubEvidence((await session.history(source.id)).events, repository) : { urls: [], branches: [], forks: [] }
+  const evidence = settled && repository
+    ? githubEvidence((await session.history(source.id)).events, repository)
+    : { urls: [], branches: [], forks: [], pushed: false }
   // 按 git push 自己报告的分支让官方反查开放 PR，不用 Worker 建树时的分支名去猜。
   if (live && service) {
     for (const entry of evidence.branches)
       await service.discoverBranch(source, entry.remote, entry.branch)
+    // 直 spawn 的 push 没有远程地址，按 Worker 的实际分支查；分支由插件建树时确定，不看模型自由发挥。
+    if (evidence.pushed && branch && project.remoteUrl)
+      await service.discoverBranch(source, project.remoteUrl, branch)
   }
   // 推送发现由官方按 git push 结果自己做；这里只读它折出来的绑定，不拿分支名去猜。
   const official = service
@@ -117,6 +141,13 @@ async function githubUrls(source: Session, project: Project, settled: boolean, l
     if (!head)
       continue
     for (const url of await openPullRequests(repository, head.split('/')[0]!, entry.branch).catch(() => [])) {
+      if (!urls.includes(url))
+        urls.push(url)
+    }
+  }
+  // 直 spawn 的 push 连远程名都没有：列出打开的 PR 按 head 分支匹配，fork head 也能认出来。
+  if (evidence.pushed && branch) {
+    for (const url of await openPullRequestsByHead(repository, branch).catch(() => [])) {
       if (!urls.includes(url))
         urls.push(url)
     }
@@ -138,9 +169,24 @@ async function openPullRequests(repository: string, owner: string, branch: strin
   return urls
 }
 
+/** head 的 owner 未知时（fork PR、直 spawn 的 push）只能列打开的 PR，再按 head 分支匹配。 */
+async function openPullRequestsByHead(repository: string, branch: string): Promise<string[]> {
+  const rows = await github.pages(`repos/${repository}/pulls?state=open`)
+  const urls: string[] = []
+  for (const row of rows) {
+    if (text(row.state) !== 'open' || text(record(row.head).ref) !== branch)
+      continue
+    const url = text(row.html_url)
+    if (githubRepositoryOf(url) === repository && !urls.includes(url))
+      urls.push(url)
+  }
+  return urls
+}
+
 function githubRepositoryOf(url: string): string | null {
   try {
-    return githubResource.parse(url).repository
+    const target = githubResource.parse(url)
+    return target.kind === 'pull' ? target.repository : null
   }
   catch {
     return null
@@ -151,7 +197,7 @@ function githubRepositoryOf(url: string): string | null {
  * GitLab 没有官方 provider，按同一套证据自己做：`glab mr create` 打印的地址，
  * 以及 `git push` 之后按源分支反查到的打开状态 MR。
  */
-async function gitlabUrls(source: Session, project: Project): Promise<string[]> {
+async function gitlabUrls(source: Session, project: Project, branch: string | null): Promise<string[]> {
   const site = await gitlab.site()
   const scope = await gitlab.scopeOf(project).catch(() => null)
   if (!scope)
@@ -159,8 +205,10 @@ async function gitlabUrls(source: Session, project: Project): Promise<string[]> 
   const { events } = await session.history(source.id)
   const evidence = shellEvidence(events)
   const urls = evidence.urls.filter(url => gitlabScopeOf(url, site) === scope)
-  // 只按 git push 自己报告的分支反查，不用 Worker 建树时的分支名。
+  // push 报告了分支就按它反查；直 spawn 的 push 没有输出时，用插件建树时定下的 Worker 分支。
   const branches = new Set(evidence.branches.map(entry => entry.branch))
+  if (evidence.pushed && branch)
+    branches.add(branch)
   for (const name of branches) {
     for (const url of await openMergeRequests(site, scope, name)) {
       if (!urls.includes(url))
@@ -172,7 +220,8 @@ async function gitlabUrls(source: Session, project: Project): Promise<string[]> 
 
 function gitlabScopeOf(url: string, site: string): string | null {
   try {
-    return gitlabResource.source(gitlabResource.parse(url, site))
+    const target = gitlabResource.parse(url, site)
+    return target.kind === 'pull' ? gitlabResource.source(target) : null
   }
   catch {
     return null
@@ -192,6 +241,19 @@ async function openMergeRequests(site: string, scope: string, branch: string): P
       urls.push(row.web_url)
   }
   return urls
+}
+
+/** report 兜底来的地址同样要过仓库归属校验：Worker 不能把票挂到别人的 PR 上。 */
+async function changeRequestOf(ticket: Ticket, project: Project, url: string): Promise<boolean> {
+  if (ticket.channelId === 'github') {
+    const repository = project.remoteUrl ? githubResource.of(project.remoteUrl) : null
+    return repository !== null && githubRepositoryOf(url) === repository
+  }
+  if (ticket.channelId === 'gitlab') {
+    const scope = await gitlab.scopeOf(project).catch(() => null)
+    return scope !== null && gitlabScopeOf(url, await gitlab.site()) === scope
+  }
+  return false
 }
 
 /** 挂票并订阅 PR 话题：采集只轮询有票订阅的 PR，不建这条链接就永远等不到状态与结单。 */
