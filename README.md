@@ -1,6 +1,8 @@
+<div align="center"><a name="readme-top"></a>
+
 # DSH Supermesh
 
-> TODO: 该项目处于早期版本，请谨慎使用。
+> TODO: 该项目正在开发中，请谨慎使用。
 
 [![npm version][npm-version-src]][npm-version-href]
 [![npm downloads][npm-downloads-src]][npm-downloads-href]
@@ -8,7 +10,13 @@
 [![JSDocs][jsdocs-src]][jsdocs-href]
 [![License][license-src]][license-href]
 
-DSH 多代理任务编排：把 GitHub / GitLab 的 issue、PR 与评论变成任务，交给各自 worktree 里的 Worker 改代码、开 PR，再由上级代理验收收尾。
+受 DSH Superagent 启发的长期多仓库代理编排插件。以三/四层架构协作，让 GitHub / GitLab / 以及更多渠道变成多代理协同交付的自动化流水线。
+
+<p align="center">
+  <samp><a href="./README.en.md">English</a> · <strong>中文</strong></samp>
+</p>
+
+</div>
 
 ## 🧩 设计参考
 
@@ -21,7 +29,7 @@ DSH 多代理任务编排：把 GitHub / GitLab 的 issue、PR 与评论变成�
 | 授权模型 | Policy / Eval / Gate / Decision / Mandate | 机器人账号即授权身份，判定不入库 |
 | 消息投递 | 四张表协作 | 一张 `Inbox` |
 | 需人工介入 | 独立 Attention | pending `ask` 派生，不覆盖任务状态 |
-| 渠道 | GitHub、飞书 | GitHub、GitLab，飞书待接入 |
+| 渠道 | GitHub、飞书 | GitHub、GitLab，飞书、QQ、微信待接入 |
 
 取舍理由见[数据模型](prisma/README.md#相对官方删掉的概念)。
 
@@ -35,13 +43,13 @@ dsh plugin --profile <name> add github:omdsh-dev/dsh-supermesh
 
 ## ✨ 特性
 
-- 🧭 **四层代理**：主编排定归属、项目编排管执行、临时协调者处理跨项目、执行会话改代码。
-- 🔁 **任务闭环**：事件 → 话题 → 分诊开票 → Worker；`ready` 转 review，PR 与 CI 状态回写到票。
-- 🌿 **一票一树**：分支 `dsh/<分支名称>`，worktree 在仓库同级 `.agents/worktrees/`；PR 按 Worker 会话里的 `gh pr create` / `glab mr create` 与推送证据回挂。
-- 📥 **收件箱**：代理与人类共用投递规则，`ask` 只挂起当前工作线，失败指数退避并单独记受阻。
-- 🔗 **多渠道**：GitHub、GitLab 默认每 60 秒轮询事件与 CI（可在设置里调 `collectIntervalSeconds`，60–3600 秒；GitHub 的空闲变更走 ETag/304 不消耗额度），按仓库归属投递。
-- 🖥️ **面板**：概览、任务、触发、渠道、设置五个分区，可一键进入主编排。
-- 🗄️ **本地存储**：SQLite + Kysely，迁移由 Prisma schema 生成。
+* 🧭 **四层代理协作**：主编排定归属、项目编排管执行、跨项目协调者解依赖、执行者写代码，像真实研发团队一样各司其职。
+* 🔁 **全自动任务闭环**：从多渠道触发分诊派工，到 Worker 编码提 PR、同步 CI 结果，最终交由上级代理验收收尾。
+* 🌿 **一票一树隔离**：每任务独立分支与 Git Worktree，多任务并行互不干扰；推送代码并创建 PR/MR 后自动关联任务。
+* 📥 **统一收件箱**：消息先入箱排队再由代理逐一消化，避免并发直推导致的遗漏；即便消息堆积，AI 也能有条不紊地保持进展。
+* 🔗 **多平台接入**：支持 GitHub、GitLab 以及将来更多渠道，定时同步事件与 CI 状态，按仓库精准投递。
+* 🖥️ **可视化面板**：内置概览、任务、触发、渠道、设置五大分区，全局状态一目了然，支持一键直达主编排。
+* 🗄️ **轻量本地存储**：基于 SQLite 本地持久化，开箱即用，无需额外部署外部数据库。
 
 ## 🖼️ 界面预览
 
@@ -63,9 +71,9 @@ dsh plugin --profile <name> add github:omdsh-dev/dsh-supermesh
 
 ## 🚀 快速开始
 
-1. 打开 **Supermesh → 设置 → 通用设置**，填写全渠道共用的管理员登录名白名单。只有名单中的人类账号可以发起新任务，空名单不接受首次派工。
-2. 在 **项目范围** 勾选要参与的 Git 工作区，或通过「新增仓库」输入 GitHub / GitLab remote 克隆并创建工作区；默认名称为 `[平台]/[仓库名称]`。「打开仓库」进入远程网页。
-3. 在渠道页配置 GitHub / GitLab 机器人账号、Token 和提交身份，然后用管理员账号在 issue 或 PR 中 @ 机器人开始分诊。新话题先由主编排判断归属，已订阅的话题和分支 CI 通知按已有归属投递。
+1. 打开 **Supermesh 侧边栏 → 设置 → 通用设置**，填写全渠道共用的管理员登录名白名单，空名单不接受首次派工。
+2. 在 **项目范围** 选取你目前的生效工作区范围（包含 remote 工作区都默认开启）。
+3. 在渠道页配置渠道机器人账号、Token 和提交身份，然后用管理员账号在不同渠道中 @ 机器人开始分诊或提交 PR。
 
 ## 📚 文档
 
