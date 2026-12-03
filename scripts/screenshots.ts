@@ -45,13 +45,21 @@ const PREVIEW_HTML = `<!doctype html>
       --dsw-alias-state-danger-primary: #dc2626;
       --dsw-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
     }
-    html, body, #root {
+    html, body {
       height: 100%;
       margin: 0;
-      background: #ffffff;
+      background: transparent;
       color: var(--dsw-alias-label-primary);
       font-family: var(--dsw-font-family);
       -webkit-font-smoothing: antialiased;
+    }
+    #root {
+      height: 100%;
+      overflow: hidden;
+      border-radius: 16px;
+      background: #ffffff;
+      border: 1px solid var(--dsw-alias-border-l3);
+      box-sizing: border-box;
     }
   </style>
 </head>
@@ -306,19 +314,25 @@ const pendingMessages = [
   { id: 'ask-1', seq: 12, kind: 'ask', type: 'user', origin: 'project', status: 'pending', title: '确认是否需要兼容旧版 GitLab Webhook 格式', message: '检测到 gitlab/dsh-ui 仓库仍配置了旧版事件字段，是否保留兼容分支？', projectId: 'p3', supervisorId: null, ticketId: 'T-102', workerId: null, threadId: 'th-2', triggerId: null, createdAt: minutesAgo(11), doneAt: null, deliveryAttempts: 1, deliveryError: null, nextRetryAt: null, readAt: null, escalations: 0, lastEscalatedAt: null, answer: null, answeredBy: null, answeredAt: null, answerRelayedAt: null },
 ]
 
-const triggers = Array.from({ length: 28 }, (_, i) => ({
-  id: 'tr-' + (i + 1),
-  channelId: i % 3 === 0 ? 'ch-gitlab' : 'ch-github',
-  threadId: 'th-' + ((i % 3) + 1),
-  kind: i % 4 === 0 ? 'ci' : i % 3 === 0 ? 'open' : 'comment',
-  ref: '#' + (80 + i),
-  url: 'https://github.com/omdsh-dev/dsh-supermesh/pull/' + (80 + i),
-  text: 'trigger event #' + (i + 1),
-  actorName: i % 4 === 0 ? 'github-actions' : 'hairyf',
-  human: i % 4 === 0 ? 0 : 1,
-  mentioned: i % 2 === 0 ? 1 : 0,
-  at: minutesAgo(i * 42 + 5),
-}))
+const hourlyCounts = [3, 2, 1, 1, 2, 1, 2, 3, 5, 4, 2, 1, 2, 4, 6, 5, 3, 2, 1, 0, 1, 0, 0, 1]
+const triggers = hourlyCounts.flatMap((count, hoursBack) =>
+  Array.from({ length: count }, (_, idx) => {
+    const seq = hoursBack * 10 + idx
+    return {
+      id: 'tr-' + seq,
+      channelId: seq % 3 === 0 ? 'gitlab' : 'github',
+      threadId: 'th-' + ((seq % 3) + 1),
+      kind: seq % 5 === 0 ? 'ci' : seq % 3 === 0 ? 'open' : 'comment',
+      ref: '#' + (80 + (seq % 30)),
+      url: 'https://github.com/omdsh-dev/dsh-supermesh/pull/' + (80 + (seq % 30)),
+      text: 'trigger event #' + seq,
+      actorName: seq % 5 === 0 ? 'github-actions' : seq % 2 === 0 ? 'hairyf' : 'lin',
+      human: seq % 5 === 0 ? 0 : 1,
+      mentioned: seq % 3 === 0 ? 0 : 1,
+      at: minutesAgo(hoursBack * 60 + 8 + idx * 7),
+    }
+  }),
+)
 
 function jsonResponse(data: unknown) {
   return new Response(JSON.stringify(data), { status: 200, headers: { 'Content-Type': 'application/json' } })
@@ -471,7 +485,7 @@ async function main() {
     await page.goto(url, { waitUntil: 'networkidle' })
     await page.waitForTimeout(800)
 
-    await page.screenshot({ path: resolve(OUT_DIR, 'overview.png') })
+    await page.screenshot({ path: resolve(OUT_DIR, 'overview.png'), omitBackground: true })
 
     await page.getByRole('tab', { name: '代理层级' }).click()
     await page.waitForSelector('svg[role="group"]')
@@ -484,31 +498,31 @@ async function main() {
         scroller.scrollTop = scroller.scrollHeight
     })
     await page.waitForTimeout(250)
-    await page.screenshot({ path: resolve(OUT_DIR, 'overview-hierarchy.png') })
+    await page.screenshot({ path: resolve(OUT_DIR, 'overview-hierarchy.png'), omitBackground: true })
 
     await page.getByRole('button', { name: '全屏' }).click()
     await page.waitForTimeout(250)
     await page.getByRole('button', { name: /其余 \d+ 个任务/ }).first().click()
     await page.waitForTimeout(300)
-    await page.screenshot({ path: resolve(OUT_DIR, 'overview-hierarchy-fullscreen.png') })
+    await page.screenshot({ path: resolve(OUT_DIR, 'overview-hierarchy-fullscreen.png'), omitBackground: true })
     await page.getByRole('button', { name: '退出全屏' }).click()
     await page.waitForTimeout(200)
 
     await page.getByRole('tab', { name: '任务', exact: true }).click()
     await page.waitForTimeout(400)
-    await page.screenshot({ path: resolve(OUT_DIR, 'tickets.png') })
+    await page.screenshot({ path: resolve(OUT_DIR, 'tickets.png'), omitBackground: true })
 
     await page.getByRole('tab', { name: '触发', exact: true }).click()
     await page.waitForTimeout(400)
-    await page.screenshot({ path: resolve(OUT_DIR, 'triggers.png') })
+    await page.screenshot({ path: resolve(OUT_DIR, 'triggers.png'), omitBackground: true })
 
     await page.getByRole('tab', { name: '渠道', exact: true }).click()
     await page.waitForTimeout(400)
-    await page.screenshot({ path: resolve(OUT_DIR, 'channels.png') })
+    await page.screenshot({ path: resolve(OUT_DIR, 'channels.png'), omitBackground: true })
 
     await page.getByRole('tab', { name: '设置', exact: true }).click()
     await page.waitForTimeout(400)
-    await page.screenshot({ path: resolve(OUT_DIR, 'settings.png') })
+    await page.screenshot({ path: resolve(OUT_DIR, 'settings.png'), omitBackground: true })
 
     if (errors.length)
       throw new Error(`Page errors during screenshot capture:\n${errors.join('\n')}`)
