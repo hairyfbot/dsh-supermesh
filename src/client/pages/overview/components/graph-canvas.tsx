@@ -3,7 +3,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { ReactNode } from 'react'
 import type { GraphContainer, GraphGroup } from '@/client/pages/overview/components/graph-layout'
 import type { AgentGraphEdge, GraphNode } from '@/client/types'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconRightUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useEffect, useRef } from 'react'
 import { AgentIcon, ChannelsIcon, FitViewIcon, MaximizeIcon, MinimizeIcon, SupermeshIcon, TasksIcon, ZoomInIcon, ZoomOutIcon } from '@/client/components/icons'
 import { AGENT_GRAPH, AGENT_GRAPH_EDGE_COLORS } from '@/client/config/constants'
@@ -277,8 +277,9 @@ export function GraphCanvas({
             <ul className="mt-0.5 ml-2 flex flex-col">
               {selected.sessions.map((session, index) => {
                 const isLast = index === selected.sessions!.length - 1
+                const statusText = t(session.waiting ? 'graphWaiting' : session.status === 'running' ? 'graphRunning' : session.status === 'queued' ? 'graphQueued' : 'graphIdle')
                 return (
-                  <li key={session.id} className="relative flex min-h-7 flex-wrap items-center gap-2 py-0.5 pl-5">
+                  <li key={session.id} className="relative flex min-h-6 flex-wrap items-center gap-2 py-0.5 pl-5">
                     <span aria-hidden="true" className={`absolute top-0 left-0 w-px bg-(--dsw-alias-border-l2) ${isLast ? 'h-1/2' : 'bottom-0'}`} />
                     <span aria-hidden="true" className="absolute top-1/2 left-0 h-px w-3.5 bg-(--dsw-alias-border-l2)" />
                     <AgentIcon width={15} height={15} className="shrink-0 text-(--dsw-alias-label-secondary)" />
@@ -286,14 +287,20 @@ export function GraphCanvas({
                       {t('graphSession')}
                       {session.label ? ` · ${session.label}` : ''}
                     </span>
-                    <span className="text-(--dsw-alias-label-tertiary)">
-                      {t(session.waiting ? 'graphWaiting' : session.status === 'running' ? 'graphRunning' : session.status === 'queued' ? 'graphQueued' : 'graphIdle')}
-                    </span>
-                    {session.sessionId && (
-                      <Button size="sm" variant="outline" className="ml-auto" onClick={() => ctx.uiWorkspace.openSession(session.sessionId as SessionId)}>
-                        {t('overviewOpenSession')}
-                      </Button>
-                    )}
+                    {session.sessionId
+                      ? (
+                          <button
+                            type="button"
+                            title={t('overviewOpenSession')}
+                            aria-label={`${statusText} · ${t('overviewOpenSession')}`}
+                            onClick={() => ctx.uiWorkspace.openSession(session.sessionId as SessionId)}
+                            className="inline-flex cursor-pointer items-center gap-0.5 border-0 bg-transparent p-0 text-xs text-(--dsw-alias-state-business-primary) underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--dsw-alias-state-business-primary)"
+                          >
+                            <span>{statusText}</span>
+                            <IconRightUpOutlineRegular size={12} />
+                          </button>
+                        )
+                      : <span className="text-(--dsw-alias-label-tertiary)">{statusText}</span>}
                   </li>
                 )
               })}
