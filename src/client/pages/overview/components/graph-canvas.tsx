@@ -274,13 +274,13 @@ export function GraphCanvas({
             </div>
           </div>
           {selected.kind === 'task' && selected.sessions && selected.sessions.length > 0 && (
-            <ul className="mt-2 ml-2 flex flex-col">
+            <ul className="mt-0.5 ml-2 flex flex-col">
               {selected.sessions.map((session, index) => {
                 const isLast = index === selected.sessions!.length - 1
                 return (
-                  <li key={session.id} className="relative flex flex-wrap items-center gap-2.5 py-1.5 pl-6">
+                  <li key={session.id} className="relative flex min-h-7 flex-wrap items-center gap-2 py-0.5 pl-5">
                     <span aria-hidden="true" className={`absolute top-0 left-0 w-px bg-(--dsw-alias-border-l2) ${isLast ? 'h-1/2' : 'bottom-0'}`} />
-                    <span aria-hidden="true" className="absolute top-1/2 left-0 h-px w-4 bg-(--dsw-alias-border-l2)" />
+                    <span aria-hidden="true" className="absolute top-1/2 left-0 h-px w-3.5 bg-(--dsw-alias-border-l2)" />
                     <AgentIcon width={15} height={15} className="shrink-0 text-(--dsw-alias-label-secondary)" />
                     <span className="text-(--dsw-alias-label-primary)">
                       {t('graphSession')}

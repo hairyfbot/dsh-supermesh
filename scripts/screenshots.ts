@@ -36,6 +36,8 @@ const PREVIEW_HTML = `<!doctype html>
       --dsw-alias-label-primary: #171a20;
       --dsw-alias-label-secondary: #555d6b;
       --dsw-alias-label-tertiary: #8790a0;
+      --dsw-alias-button-primary-fill: #171a20;
+      --dsw-alias-button-primary-hover: #2c313a;
       --dsw-alias-state-business-primary: #3563eb;
       --dsw-alias-state-business-secondary: rgba(53, 99, 235, 0.1);
       --dsw-alias-state-success-primary: #16a34a;
@@ -71,9 +73,9 @@ export function Button({ icon, children, className = '', variant = 'ghost', size
   const base = 'inline-flex items-center justify-center rounded-lg font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed'
   const sz = icon && !children ? 'h-7 w-7 p-0' : size === 'sm' ? 'h-7.5 px-2.5 text-xs gap-1.5' : 'h-8.5 px-3 text-[13px] gap-1.5'
   const style = variant === 'primary'
-    ? 'border border-transparent bg-(--dsw-alias-state-business-primary) text-white hover:opacity-90'
+    ? 'border border-transparent bg-(--dsw-alias-button-primary-fill) text-white hover:bg-(--dsw-alias-button-primary-hover)'
     : variant === 'outline'
-      ? 'border border-(--dsw-alias-border-l2) bg-(--dsw-alias-bg-layer-1) text-(--dsw-alias-label-primary) hover:border-(--dsw-alias-border-l1)'
+      ? 'border border-(--dsw-alias-border-l2) bg-(--dsw-alias-bg-layer-1) text-(--dsw-alias-label-primary) hover:bg-(--dsw-alias-bg-layer-2)'
       : 'border border-transparent bg-transparent text-(--dsw-alias-label-secondary) hover:bg-(--dsw-alias-bg-layer-2)'
   return <button type="button" disabled={disabled} className={[base, sz, style, className].join(' ')} {...rest}>{icon}{children}</button>
 }
