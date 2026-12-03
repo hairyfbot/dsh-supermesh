@@ -1,6 +1,6 @@
 # DSH Supermesh
 
-> TODO: 该项目正在开发中，请谨慎使用。
+> TODO: 该项目处于早期版本，请谨慎使用。
 
 [![npm version][npm-version-src]][npm-version-href]
 [![npm downloads][npm-downloads-src]][npm-downloads-href]
