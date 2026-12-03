@@ -34,7 +34,7 @@ export interface AgentGraphNode {
   group?: 'supervisor'
   taskId?: string
   stackKey?: string
-  stackTarget?: 'task' | 'session'
+  stackTarget?: 'task' | 'session' | 'channel'
   stackCount?: number
   sessions?: GraphWorkerSession[]
 }
@@ -45,4 +45,5 @@ export interface AgentGraphEdge {
   source: string
   target: string
   kind: 'flow' | 'association' | 'dependency'
+  bidirectional?: boolean
 }

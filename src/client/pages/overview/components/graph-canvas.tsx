@@ -178,7 +178,7 @@ export function GraphCanvas({
               <foreignObject x={container.x + 14} y={container.y + 6} width={container.width - 28} height={26}>
                 <div className="flex h-full items-center justify-between gap-2 text-[11px] text-(--dsw-alias-label-secondary)">
                   <span className="truncate font-medium">
-                    {t(container.kind === 'task' ? 'graphExpandedTasks' : 'graphExpandedSessions', { count: container.count })}
+                    {t(container.kind === 'task' ? 'graphExpandedTasks' : container.kind === 'channel' ? 'graphExpandedChannels' : 'graphExpandedSessions', { count: container.count })}
                   </span>
                   {onToggleExpand && (
                     <button
@@ -200,13 +200,13 @@ export function GraphCanvas({
               x={node.x}
               y={node.y}
               width={AGENT_GRAPH.nodeWidth}
-              height={node.kind === 'stack' ? AGENT_GRAPH.nodeHeight + 12 : AGENT_GRAPH.nodeHeight}
+              height={node.kind === 'stack' || node.stackKey ? AGENT_GRAPH.nodeHeight + 12 : AGENT_GRAPH.nodeHeight}
             >
               <GraphNodeCard
                 node={node}
                 selected={selectedId === node.id}
                 onSelect={() => {
-                  if (node.kind === 'stack' && node.stackKey && onToggleExpand)
+                  if (node.stackKey && onToggleExpand)
                     onToggleExpand(node.stackKey)
                   else
                     selectAgent(node.id)

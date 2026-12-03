@@ -11,9 +11,9 @@ function overlaps(a: { x: number, y: number }, b: { x: number, y: number }): boo
 }
 
 describe('graph-layout', () => {
-  it('attaches worker sessions to parent task nodes, stacks overflow tasks, and expands into containers', () => {
+  it('attaches worker sessions to parent task nodes, stacks overflow tasks and channels, and connects channels bidirectionally', () => {
     const nodes: GetApiSupermeshNodeResponse = [
-      { id: 'channel', kind: 'channel', label: 'GitHub', status: 'configured', projectId: null, ticketId: null, sessionId: null },
+      { id: 'channel', kind: 'channel', label: 'GitHub · GitLab', status: 'configured', projectId: null, ticketId: null, sessionId: null },
       { id: 'orchestrator', kind: 'orchestrator', label: 'main-1', status: 'running', projectId: null, ticketId: null, sessionId: 'main-1' },
       ...Array.from({ length: 4 }, (_, index) => ({
         id: `project:p${index}`,
@@ -64,8 +64,15 @@ describe('graph-layout', () => {
     const bounds = graphBounds(collapsed.nodes, collapsed.containers)
     expect(bounds.height).toBeLessThan(1500)
 
-    const expanded = layoutGraph({ nodes, edges: [], groups: [] }, new Set(['project:p0']))
+    const channel = collapsed.nodes.find(node => node.id === 'channel')!
+    expect(channel.stackKey).toBe('channel')
+    expect(channel.stackCount).toBe(2)
+    expect(collapsed.edges).toContainEqual({ source: 'channel', target: 'orchestrator', kind: 'flow', bidirectional: true })
+
+    const expanded = layoutGraph({ nodes, edges: [], groups: [] }, new Set(['project:p0', 'channel']))
     expect(expanded.containers.some(c => c.stackKey === 'project:p0' && c.kind === 'task')).toBe(true)
+    expect(expanded.containers.some(c => c.stackKey === 'channel' && c.kind === 'channel')).toBe(true)
+    expect(expanded.edges).toContainEqual({ source: 'container:channel', target: 'orchestrator', kind: 'flow', bidirectional: true })
     expect(expanded.edges.filter(edge => edge.source === 'project:p0')).toEqual([
       { source: 'project:p0', target: 'container:project:p0', kind: 'flow' },
     ])

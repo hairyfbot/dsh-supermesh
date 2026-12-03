@@ -11,7 +11,7 @@ export interface GraphContainer {
   id: string
   sourceId: string
   stackKey: string
-  kind: 'task' | 'session'
+  kind: 'task' | 'session' | 'channel'
   count: number
   x: number
   y: number
@@ -227,15 +227,65 @@ export function layoutGraph(
   const bodyNodes = placedNodes.filter(n => n.kind !== 'channel' && n.kind !== 'orchestrator')
   const minBodyY = bodyNodes.length ? Math.min(...bodyNodes.map(n => n.y), ...containers.map(c => c.y)) : 160
   const maxBodyY = bodyNodes.length ? Math.max(...bodyNodes.map(n => n.y + AGENT_GRAPH.nodeHeight), ...containers.map(c => c.y + c.height)) : 280
-  const orchestratorY = Math.max(156, (minBodyY + maxBodyY - AGENT_GRAPH.nodeHeight) / 2)
-
   const channelNode = nodes.find(node => node.kind === 'channel')
-  if (channelNode)
-    addNode(toGraphNode(channelNode, { x: ROOT_X, y: orchestratorY - 116 }))
+  const channelNames = channelNode?.label
+    ? channelNode.label.split(' · ').map(item => item.trim()).filter(Boolean)
+    : []
+  const multiChannel = channelNames.length > 1
+  const channelExpanded = multiChannel && expanded.has('channel')
+  const channelBoxH = channelExpanded
+    ? CONTAINER_HEADER + channelNames.length * AGENT_GRAPH.nodeHeight + (channelNames.length - 1) * GRID_GAP_Y + CONTAINER_PAD_BOTTOM
+    : AGENT_GRAPH.nodeHeight + (multiChannel ? 10 : 0)
+  const channelGap = 56
+  const minOrchY = channelNode ? TOP_PAD + channelBoxH + channelGap : 156
+  const orchestratorY = Math.max(minOrchY, (minBodyY + maxBodyY - AGENT_GRAPH.nodeHeight) / 2)
+
+  let channelSourceId: string | null = null
+  if (channelNode) {
+    if (channelExpanded) {
+      const containerId = 'container:channel'
+      const boxW = AGENT_GRAPH.nodeWidth + CONTAINER_PAD_X * 2
+      const boxX = Math.max(16, ROOT_X - CONTAINER_PAD_X)
+      const boxY = orchestratorY - channelGap - channelBoxH
+      containers.push({
+        id: containerId,
+        sourceId: 'orchestrator',
+        stackKey: 'channel',
+        kind: 'channel',
+        count: channelNames.length,
+        x: boxX,
+        y: boxY,
+        width: boxW,
+        height: channelBoxH,
+      })
+      for (const [index, name] of channelNames.entries()) {
+        addNode({
+          id: `channel:${index}`,
+          kind: 'channel',
+          label: 'graphChannel',
+          subtitle: name,
+          status: channelNode.status,
+          sessionId: null,
+          x: boxX + CONTAINER_PAD_X,
+          y: boxY + CONTAINER_HEADER + index * (AGENT_GRAPH.nodeHeight + GRID_GAP_Y),
+        })
+      }
+      channelSourceId = containerId
+    }
+    else {
+      addNode({
+        ...toGraphNode(channelNode, { x: ROOT_X, y: orchestratorY - channelGap - channelBoxH }),
+        ...(multiChannel ? { stackKey: 'channel', stackTarget: 'channel' as const, stackCount: channelNames.length } : {}),
+      })
+      channelSourceId = channelNode.id
+    }
+  }
 
   const orchestratorNode = nodes.find(node => node.kind === 'orchestrator')
   if (orchestratorNode) {
     addNode(toGraphNode(orchestratorNode, { x: ROOT_X, y: orchestratorY }))
+    if (channelSourceId)
+      layoutEdges.push({ source: channelSourceId, target: orchestratorNode.id, kind: 'flow', bidirectional: true })
     for (const project of projects)
       layoutEdges.push({ source: orchestratorNode.id, target: project.id, kind: 'flow' })
   }
