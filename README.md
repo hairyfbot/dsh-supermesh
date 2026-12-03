@@ -49,8 +49,6 @@ dsh plugin --profile <name> add github:omdsh-dev/dsh-supermesh
 
 ![概览页](docs/screenshots/overview.png)
 
-![代理编排层级](docs/screenshots/overview-hierarchy.png)
-
 ![代理编排层级全屏](docs/screenshots/overview-hierarchy-fullscreen.png)
 
 ### 任务、触发、渠道与设置
