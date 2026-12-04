@@ -1,8 +1,10 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ShellEnvRegistry } from '@deepseek-ai/dsh-shell-env'
+import { execFile } from 'node:child_process'
 import { access, mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { delimiter, join, resolve } from 'node:path'
 import process from 'node:process'
+import { promisify } from 'node:util'
 import { getServerContext } from 'dsh-h3/utils'
 import { DSH_PLUGIN_HOME } from '@/config/paths'
 import { db } from '@/database'
@@ -32,9 +34,14 @@ const identities = [
 ]
 /** 角色会话标记：由 `ctx.shellEnv` 按调用会话注入，shim 只在这个变量存在时才切到 bot 身份。 */
 const ROLE_MARKER = 'DSH_SUPERMESH_ROLE'
+/** `gh-default` 只接受自动合并的两条命令，其它子命令一律拒绝。 */
+const AUTO_MERGE_REJECT = 'gh-default only allows auto-merge: pr merge --auto --merge --match-head-commit SHA --repo OWNER/REPO, or pr merge --disable-auto. Publish with the bot gh.'
+const execute = promisify(execFile)
 let restore: (() => void) | undefined
 let writing: Promise<unknown> = Promise.resolve()
 let basePath = ''
+/** Windows 上已确认挂好 worktree includeIf 的项目目录：refresh 每 5 秒跑一次，不能每轮都起 git。 */
+const includedWorktrees = new Set<string>()
 
 export const shell = defineService({
   async start(): Promise<() => Promise<void>> {
@@ -125,18 +132,60 @@ async function refresh(): Promise<void> {
   }
   const nativeGh = await nativeCli('gh')
   const escaping = ['GH_CONFIG_DIR', 'GH_HOST', ...tokens]
-  await own(join(bin, 'gh-default'), ['#!/bin/sh', `if [ -z "$${ROLE_MARKER}" ]; then exec ${nativeGh ? quote(nativeGh.replaceAll('\\', '/')) : 'exit 127'} "$@"; fi`, ...escaping.map(key => `unset ${key}`), `export PATH=${quote(shellPath)}`, nativeGh ? `exec ${quote(nativeGh.replaceAll('\\', '/'))} "$@"` : 'echo gh is not installed >&2; exit 127', ''].join('\n'), 0o700)
-  await own(join(bin, 'gh-default.cmd'), ['@echo off', 'setlocal', `if not defined ${ROLE_MARKER} goto plain`, ...escaping.map(key => `set "${key}="`), `set "PATH=${basePath.replaceAll('%', '%%')}"`, nativeGh ? `"${nativeGh.replaceAll('%', '%%')}" %*` : 'echo gh is not installed 1>&2 & exit /b 127', 'exit /b %errorlevel%', ':plain', nativeGh ? `"${nativeGh.replaceAll('%', '%%')}" %*` : 'echo gh is not installed 1>&2 & exit /b 127', 'exit /b %errorlevel%', ''].join('\r\n'), 0o700)
+  // 自动合并是唯一允许走宿主默认登录的入口：其它子命令（pr create、repo fork、auth 等）
+  // 在这里就拒绝，Worker 不会因为一次误用就把人类账号带进发布链。
+  const shGuard = [
+    'gh_allowed=',
+    'if [ "$1" = pr ] && [ "$2" = merge ]; then',
+    '  gh_auto=; gh_merge=; gh_match=; gh_disable=',
+    '  for gh_arg in "$@"; do',
+    '    case "$gh_arg" in',
+    '      --auto) gh_auto=1 ;;',
+    '      --merge) gh_merge=1 ;;',
+    '      --match-head-commit) gh_match=1 ;;',
+    '      --disable-auto) gh_disable=1 ;;',
+    '    esac',
+    '  done',
+    '  if [ -n "$gh_disable" ] || { [ -n "$gh_auto" ] && [ -n "$gh_merge" ] && [ -n "$gh_match" ]; }; then gh_allowed=1; fi',
+    'fi',
+    `if [ -z "$gh_allowed" ]; then echo ${quote(AUTO_MERGE_REJECT)} >&2; exit 1; fi`,
+  ]
+  const cmdGuard = [
+    'if /I not "%~1"=="pr" goto reject',
+    'if /I not "%~2"=="merge" goto reject',
+    'set "GH_AUTO="',
+    'set "GH_MERGE="',
+    'set "GH_MATCH="',
+    'set "GH_DISABLE="',
+    ':guard',
+    'if "%~1"=="" goto guard_done',
+    'if /I "%~1"=="--auto" set "GH_AUTO=1"',
+    'if /I "%~1"=="--merge" set "GH_MERGE=1"',
+    'if /I "%~1"=="--match-head-commit" set "GH_MATCH=1"',
+    'if /I "%~1"=="--disable-auto" set "GH_DISABLE=1"',
+    'shift',
+    'goto guard',
+    ':guard_done',
+    'if defined GH_DISABLE goto allow',
+    'if defined GH_AUTO if defined GH_MERGE if defined GH_MATCH goto allow',
+    ':reject',
+    `echo ${AUTO_MERGE_REJECT} 1>&2`,
+    'exit /b 1',
+    ':allow',
+  ]
+  await own(join(bin, 'gh-default'), ['#!/bin/sh', `if [ -z "$${ROLE_MARKER}" ]; then exec ${nativeGh ? quote(nativeGh.replaceAll('\\', '/')) : 'exit 127'} "$@"; fi`, ...shGuard, ...escaping.map(key => `unset ${key}`), `export PATH=${quote(shellPath)}`, nativeGh ? `exec ${quote(nativeGh.replaceAll('\\', '/'))} "$@"` : 'echo gh is not installed >&2; exit 127', ''].join('\n'), 0o700)
+  await own(join(bin, 'gh-default.cmd'), ['@echo off', 'setlocal', `if not defined ${ROLE_MARKER} goto plain`, ...cmdGuard, ...escaping.map(key => `set "${key}="`), `set "PATH=${basePath.replaceAll('%', '%%')}"`, nativeGh ? `"${nativeGh.replaceAll('%', '%%')}" %*` : 'echo gh is not installed 1>&2 & exit /b 127', 'exit /b %errorlevel%', ':plain', nativeGh ? `"${nativeGh.replaceAll('%', '%%')}" %*` : 'echo gh is not installed 1>&2 & exit /b 127', 'exit /b %errorlevel%', ''].join('\r\n'), 0o700)
   // git 不能生成 .cmd：cmd.exe 解析命令行时吃掉 `^`，`HEAD^`、`HEAD^{commit}` 这类 rev 语法
   // 全部变形，官方 worktree 服务按 PATHEXT 命中 shim 后建树直接 128。Windows 上连无扩展名的
   // sh 版也不能留：PowerShell 会先命中它却无法执行，角色会话的 git 反而全废。
+  // 因此 Windows 改为把插件 gitconfig 挂到仓库的 worktree gitdir 上，见 includeWorktreeGitconfig。
   const gitQuote = (value: string) => JSON.stringify(value)
+  const nativeGit = await nativeCli('git')
   if (process.platform === 'win32') {
     await Promise.all(['git', 'git.cmd'].map(name => rm(join(bin, name), { force: true })))
   }
   else {
     // 角色会话经这个 shim 拿到 bot 的 gitconfig，其它会话原样 exec 真实 git，读自己的全局配置。
-    const nativeGit = await nativeCli('git')
     const gitEnv = [
       ...identities.map(key => `unset ${key}`),
       `export GIT_CONFIG_GLOBAL=${quote(gitconfig.replaceAll('\\', '/'))}`,
@@ -179,8 +228,40 @@ async function refresh(): Promise<void> {
     const repositoryGitdir = join(project.directory, '.git').replaceAll('\\', '/')
     for (const pattern of [repositoryGitdir, `${repositoryGitdir}/`])
       lines.push(`[includeIf ${gitQuote(`gitdir/i:${pattern}`)}]`, `\tpath = ${gitQuote(identity)}`)
+    if (process.platform === 'win32' && !includedWorktrees.has(project.directory)) {
+      const directory = project.directory
+      includedWorktrees.add(directory)
+      await includeWorktreeGitconfig(nativeGit, directory, gitconfig.replaceAll('\\', '/')).catch((error: unknown) => {
+        includedWorktrees.delete(directory)
+        getServerContext<Context>(server).logger.warn('supermesh: worktree git config for %s failed: %s', directory, error instanceof Error ? error.message : String(error))
+      })
+    }
   }
   await own(gitconfig, `${lines.join('\n')}\n`)
+}
+
+/**
+ * Windows 上不生成 git shim：只把插件 gitconfig 挂到这个仓库 worktree gitdir 的
+ * includeIf 上，Worker 在自己的 worktree 里提交、推送仍拿到机器人身份与凭据；
+ * 主 checkout 和其它会话不受影响。
+ */
+async function includeWorktreeGitconfig(nativeGit: string | undefined, directory: string, config: string): Promise<void> {
+  if (!nativeGit)
+    return
+  const run = async (args: string[]): Promise<string> => (await execute(nativeGit, ['-C', directory, ...args], {
+    timeout: 15000,
+    windowsHide: true,
+    maxBuffer: 256 * 1024,
+    env: { ...process.env, LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' },
+  })).stdout.trim()
+  const common = (await run(['rev-parse', '--path-format=absolute', '--git-common-dir'])).replaceAll('\\', '/').replace(/\/+$/, '')
+  if (!common)
+    return
+  const key = `includeIf.gitdir/i:${common}/worktrees/.path`
+  const values = await run(['config', '--local', '--get-all', key]).catch(() => '')
+  if (values.split(/\r?\n/).includes(config))
+    return
+  await run(['config', '--local', '--add', key, config])
 }
 
 function shellPathOf(value: string): string {

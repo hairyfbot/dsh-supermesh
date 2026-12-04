@@ -20,13 +20,13 @@ declare module '@deepseek-ai/dsh-session' {
 /** 直接把命令交给 shell 的工具；程序模式下 `run_code` 里也可能直跑子进程，同样留证据。 */
 const SHELL_TOOLS = new Set(['bash', 'pwsh'])
 const PROGRAM_TOOLS = new Set(['run_code'])
-// 开单命令可能走渠道包装脚本：机器人没有写权限时只能用 `gh-default pr create` 这类入口，
-// 包装名不固定，所以 `gh` / `glab` 后面跟一个 `-<名字>` 也要认。
-const CREATE = /\b(?:glab(?:-\w+)?\s+mr\s+(?:create|new)|gh(?:-\w+)?\s+pr\s+(?:create|new))\b/
+// 开单只认机器人身份的 `gh` / `glab`。`gh-default` 是宿主默认登录的自动合并入口，
+// 它的 `pr create` 不代表本插件的交付身份，不能作为挂票证据。
+const CREATE = /\b(?:glab\s+mr\s+(?:create|new)|gh\s+pr\s+(?:create|new))\b/
 const PUSH = /\bgit(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?))*\s+push\b/
 // execFile / spawn 把 argv 分开传时命令词不在一个字符串里，普通命令正则看不到。
 const SPAWN_PUSH = /\b(?:execFile|execFileSync|spawn|spawnSync)\s*\(\s*['"`]git['"`]\s*,\s*\[[^\]]*?['"`]push['"`]/
-const SPAWN_CREATE = /\b(?:execFile|execFileSync|spawn|spawnSync)\s*\(\s*['"`](?:gh(?:-\w+)?|glab(?:-\w+)?)['"`]\s*,\s*\[[^\]]*?['"`](?:pr|mr)['"`]\s*,\s*['"`](?:create|new)['"`]/
+const SPAWN_CREATE = /\b(?:execFile|execFileSync|spawn|spawnSync)\s*\(\s*['"`](?:gh|glab)['"`]\s*,\s*\[[^\]]*?['"`](?:pr|mr)['"`]\s*,\s*['"`](?:create|new)['"`]/
 const TARGET = /^To (\S+)$/
 const REF = /^ [ +*=] (\[[^\]]+\]|\S+) +\S+ -> (\S+)(?: \(.*\))?$/
 const CHANGE_REQUEST_URL = /\bhttps?:\/\/[^\s"'<>]+?\/(?:merge_requests|pull)\/\d+(?![\w-])/g
@@ -123,8 +123,8 @@ function pullRepositoryOf(url: string): string | null {
 }
 
 /**
- * 从会话日志里取 Worker 自己留下的开单证据：`glab mr create` / `gh pr create`
- * 打印的地址，以及 `git push` 推上去的分支。只认工具调用本身成功的结果。
+ * 从会话日志里取 Worker 自己留下的开单证据：机器人身份执行的 `glab mr create` /
+ * `gh pr create` 打印的地址，以及 `git push` 推上去的分支。只认工具调用本身成功的结果。
  *
  * 三种调用形态都要认，Worker 换模式时不能丢绑定：
  * - 标准模式：模型直接调 `pwsh` / `bash`，命令在 `tool/call` 里；
