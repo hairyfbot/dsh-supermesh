@@ -1351,6 +1351,61 @@ const cases = {
     assert.equal(retriage.results[0].result.isError, true, 'a live ticket must still block re-triage')
     assert.match(JSON.stringify(retriage.results[0].result), new RegExp(reopenedId))
   },
+  async completedThread() {
+    const { setting } = await import('@/service/setting.ts')
+    const { courier } = await import('@/service/courier.ts')
+    const { github } = await import('@/channel/github/channel.ts')
+    const { binding } = await import('@/channel/github/service/binding.ts')
+    const { recordThread } = await import('@/channel/_shared/thread.ts')
+    await setting.save({ administrators: ['hairyf'] })
+    await db.channel.saveConfiguration('github', 'GitHub', 'https://github.com', false, { commitName: 'Supermesh bot', commitEmail: 'bot@example.invalid' }, { name: 'hairyfbot', avatar: null })
+    const p = await project('completed-thread-project')
+    await db.project.setRemoteUrl(p.id, 'https://github.com/example/completed-thread', now)
+    const baseline = '1970-01-01T00:00:00.000Z'
+    const thread = await recordThread({ channel: 'github', refId: 'example/completed-thread:1', kind: 'issue', title: 'Completed thread', url: 'https://github.com/example/completed-thread/issues/1', createdAt: now, updatedAt: now, projectId: p.id })
+    await db.thread.claim(thread.id, p.id, now)
+    const researchId = 'completed-thread-research'
+    await db.ticket.create({ id: researchId, projectId: p.id, channelId: 'github', title: '调研兼容方案', description: null, status: 'completed', createdAt: now, updatedAt: now, startedAt: now, endedAt: now, prUrl: null, prState: null, ciState: null, paused: 0, prepareError: null })
+    await db.ticketThread.link(researchId, thread.id, now)
+    const comment = (id, login, body, type = 'User') => ({ id, body, html_url: `${thread.url}#issuecomment-${id}`, user: { login, type }, created_at: now, updated_at: now })
+    const ingestor = binding.of(github).ingestor
+    // 做完的票保留订阅：人没 @ bot 时那条线保持结束，也不改投主编排。
+    await courier.ingest(ingestor, thread, comment(8001, 'hairyf', '就按你这个方向做'), 'comment', baseline, 'comment')
+    const approvalTrigger = `${thread.id}:comment:8001`
+    assert.equal(await db.inbox.findById(`${approvalTrigger}:inbox:${p.id}`), undefined, 'a completed ticket must not receive the approval')
+    assert.equal(await db.inbox.findById(`${approvalTrigger}:inbox:main`), undefined, 'a completed ticket still holds the thread against re-triage')
+    assert.equal((await db.ticket.findById(researchId))?.status, 'completed', 'the completed ticket must not be revived without a mention')
+    // 做完的票不占话题：调研结论获批后，主编排可以在同一条话题上开实施票。
+    const main = await session.activate(await session.create('main', {}))
+    const created = await runtime.ctx.tools.execute({
+      calls: [{ type: 'tool-call', id: 'call-completed-ticket', name: 'create_ticket', arguments: JSON.stringify({ title: '按调研结论做兼容构建', projectId: p.id, threadIds: [thread.id] }) }],
+      signal: AbortSignal.timeout(15000),
+      agent: main,
+    })
+    assert.equal(created.results[0].result.isError, false, `create_ticket must accept a thread whose only ticket completed: ${JSON.stringify(created.results[0].result)}`)
+    const followers = await db.ticketThread.listFollowers(thread.id)
+    assert.equal(followers.length, 2, 'the completed ticket keeps its subscription while the new ticket joins it')
+    assert.equal(followers[0].ticketId, researchId, 'the research ticket stays as the trigger source')
+    const implementationId = followers[1].ticketId
+    assert.notEqual(implementationId, researchId)
+    assert.equal(followers.filter(row => row.ticketId === implementationId).length, 1, 'the new ticket must be the current line on the thread')
+    // 新票跟着之后，同一条话题上的话回到项目编排，并挂在这张票上。
+    await courier.ingest(ingestor, thread, comment(8002, 'hairyf', '开始吧'), 'comment', baseline, 'comment')
+    assert.equal((await db.inbox.findById(`${thread.id}:comment:8002:inbox:${p.id}`))?.ticketId, implementationId, 'the live ticket must take the thread')
+    // 人 @ bot 时只唤醒当前那张票：更早的调研票保持结束，不会被一起拉起来。
+    await courier.ingest(ingestor, thread, comment(8003, 'hairyf', '@hairyfbot 继续'), 'comment', baseline, 'comment')
+    assert.equal((await db.ticket.findById(researchId))?.status, 'completed', 'an older completed ticket must stay finished')
+    assert.deepEqual(await db.worker.listByTicket(researchId), [], 'an older completed ticket must not queue a worker')
+    assert.equal((await db.inbox.findById(`${thread.id}:comment:8003:inbox:${p.id}`))?.ticketId, implementationId)
+    // 活票仍然挡住重复建票。
+    const duplicate = await runtime.ctx.tools.execute({
+      calls: [{ type: 'tool-call', id: 'call-completed-duplicate', name: 'create_ticket', arguments: JSON.stringify({ title: '再来一张', projectId: p.id, threadIds: [thread.id] }) }],
+      signal: AbortSignal.timeout(15000),
+      agent: main,
+    })
+    assert.equal(duplicate.results[0].result.isError, true, 'the live ticket must still block a duplicate ticket')
+    assert.match(JSON.stringify(duplicate.results[0].result), new RegExp(implementationId))
+  },
   async supervisorOpen() {
     const p = await project('supervisor-open-project')
     await db.insertInto('channel').values({ id: 'github', name: 'GitHub', enabled: 0, host: null, createdAt: now }).onConflict(oc => oc.column('id').doNothing()).execute()
