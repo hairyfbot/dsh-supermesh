@@ -37,5 +37,7 @@ export default defineHandler(async (event): Promise<RoleModels> => {
   }
   const current = (await setting.load()).models
   const models: RoleModels = { ...current, [body.role]: entry }
-  return (await setting.save({ models })).models
+  const saved = await setting.save({ models })
+  await roleModel.apply(body.role, entry).catch(() => undefined)
+  return saved.models
 })

@@ -118,7 +118,7 @@ export function Setting(): ReactNode {
     content = <Projects onNotice={setNotice} />
   }
   else if (activeSection === 'agents') {
-    content = <Agents />
+    content = <Agents onNotice={() => setNotice('saved')} />
   }
   else if (setting.error) {
     content = <p role="alert" className="m-0 text-xs leading-5 text-(--dsw-alias-state-error-primary)">{setting.error.message || '设置加载失败'}</p>

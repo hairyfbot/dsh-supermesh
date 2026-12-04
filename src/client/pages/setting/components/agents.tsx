@@ -2,8 +2,10 @@ import type { ReactNode } from 'react'
 import type { PatchApiSupermeshAgentModelBody } from '@/client/apis/index.type'
 import type { DshSupermeshKey } from '@/client/locale'
 import type { ModelSelectionValue } from '@/client/pages/setting/components/model-select'
+import type { AgentSettingsDraft, RoleName } from '@/client/pages/setting/model'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   getApiSupermeshAgentModel,
   getApiSupermeshAgentModelCatalog,
@@ -16,11 +18,10 @@ import { keys } from '@/client/config/query-keys'
 import { useTranslation } from '@/client/hooks/use-translation'
 import { ModelSelect } from '@/client/pages/setting/components/model-select'
 import { PresetSelect } from '@/client/pages/setting/components/preset-select'
-
-type Role = PatchApiSupermeshAgentModelBody['role']
+import { copyAgentSettings, sameAgentSettings, sameRoleModel } from '@/client/pages/setting/model'
 
 const ROLES: readonly {
-  role: Role
+  role: RoleName
   label: DshSupermeshKey
   description: DshSupermeshKey
   icon: typeof GitForkIcon
@@ -31,70 +32,96 @@ const ROLES: readonly {
   { role: 'worker', label: 'settingAgentsWorker', description: 'settingAgentsWorkerDesc', icon: AgentIcon },
 ]
 
-export function Agents(): ReactNode {
+export function Agents({ onNotice }: { onNotice: () => void }): ReactNode {
   const { t } = useTranslation()
   const client = useQueryClient()
   const models = useQuery({ queryKey: keys.agentModel, queryFn: () => getApiSupermeshAgentModel() })
   const catalog = useQuery({ queryKey: keys.agentModelCatalog, queryFn: () => getApiSupermeshAgentModelCatalog() })
   const presets = useQuery({ queryKey: keys.agentPreset, queryFn: () => getApiSupermeshAgentPreset() })
-  const saveAgentModel = useMutation({
+  const saveModel = useMutation({
     mutationFn: (input: PatchApiSupermeshAgentModelBody) => patchApiSupermeshAgentModel(input),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.agentModel }),
   })
-  const saveAgentPreset = useMutation({
+  const savePreset = useMutation({
     mutationFn: (preset: string | null) => patchApiSupermeshAgentPreset({ preset }),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.agentPreset }),
   })
-  const [pending, setPending] = useState<{ role: Role, selection: ModelSelectionValue } | null>(null)
-  const [failed, setFailed] = useState<Role | null>(null)
+  const [draft, setDraft] = useState<AgentSettingsDraft | null>(null)
+  const [failed, setFailed] = useState<RoleName | null>(null)
   const [presetFailed, setPresetFailed] = useState(false)
+  const baseline: AgentSettingsDraft | null = models.data && presets.data
+    ? { models: models.data, workerPreset: presets.data.selected }
+    : null
+  // keep:effect Follow the refreshed server baseline while the local draft is untouched.
+  useEffect(() => {
+    if (!baseline)
+      return
+    setDraft(current => current === null || sameAgentSettings(current, baseline) ? copyAgentSettings(baseline) : current)
+  }, [baseline])
+  const pending = saveModel.isPending || savePreset.isPending
+  const dirty = draft !== null && baseline !== null && !sameAgentSettings(draft, baseline)
 
-  const submitModel = async (role: Role, selection: ModelSelectionValue): Promise<boolean> => {
-    if (pending !== null)
-      return false
-    setPending({ role, selection })
+  const change = (role: RoleName, selection: ModelSelectionValue): void => {
+    setDraft(current => current && { ...current, models: { ...current.models, [role]: selection } })
     setFailed(null)
-    try {
-      await saveAgentModel.mutateAsync({
-        role,
-        provider: selection.provider,
-        model: selection.model,
-        ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}),
-      })
-      return true
-    }
-    catch {
-      setFailed(role)
-      return false
-    }
-    finally {
-      setPending(null)
-    }
   }
-
-  const submitPreset = async (preset: string | null): Promise<void> => {
+  const changePreset = (preset: string | null): void => {
+    setDraft(current => current && { ...current, workerPreset: preset })
+    setPresetFailed(false)
+  }
+  const discard = (): void => {
+    if (baseline)
+      setDraft(copyAgentSettings(baseline))
+    setFailed(null)
+    setPresetFailed(false)
+  }
+  const save = async (): Promise<void> => {
+    if (!draft || !baseline)
+      return
+    setFailed(null)
     setPresetFailed(false)
     try {
-      await saveAgentPreset.mutateAsync(preset)
+      for (const role of ['main', 'project', 'supervisor', 'worker'] as const) {
+        if (sameRoleModel(draft.models[role], baseline.models[role]))
+          continue
+        const model = draft.models[role]
+        if (!model)
+          continue
+        await saveModel.mutateAsync({
+          role,
+          provider: model.provider,
+          model: model.model,
+          ...(model.reasoningEffort ? { reasoningEffort: model.reasoningEffort } : {}),
+        })
+      }
+      if (draft.workerPreset !== baseline.workerPreset)
+        await savePreset.mutateAsync(draft.workerPreset)
+      await client.invalidateQueries({ queryKey: keys.agentModel })
+      await client.invalidateQueries({ queryKey: keys.agentPreset })
+      onNotice()
     }
     catch {
-      setPresetFailed(true)
+      setFailed('main')
     }
   }
 
-  const failedMessage = models.error?.message ?? catalog.error?.message
-  const loading = models.isLoading || catalog.isLoading
-  if (loading && !failedMessage)
+  const error = models.error?.message ?? catalog.error?.message
+  if ((models.isLoading || catalog.isLoading || presets.isLoading) && !error)
     return <p role="status" className="m-0 text-xs leading-5 text-(--dsw-alias-label-secondary)">{t('settingAgentsLoading')}</p>
-  if (!models.data || !catalog.data)
-    return <p role="alert" className="m-0 text-xs text-(--dsw-alias-state-error-primary)">{t('settingAgentsCatalogError', { error: failedMessage ?? '' })}</p>
+  if (!draft || !baseline || !catalog.data || !presets.data)
+    return <p role="alert" className="m-0 text-xs text-(--dsw-alias-state-error-primary)">{t('settingAgentsCatalogError', { error: error ?? '' })}</p>
 
   const catalogue = catalog.data
-  const current = models.data
   const fallback = catalogue.default
 
   return (
-    <section className="rounded-2xl border border-(--dsw-alias-border-l3) bg-(--dsw-alias-bg-layer-1)" aria-labelledby="supermesh-agents">
+    <form
+      className="overflow-hidden rounded-2xl border border-(--dsw-alias-border-l3) bg-(--dsw-alias-bg-layer-1)"
+      aria-labelledby="supermesh-agents"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (dirty && !pending)
+          void save()
+      }}
+    >
       <header className="px-5 py-4">
         <h3 id="supermesh-agents" className="m-0 text-sm font-medium text-(--dsw-alias-label-primary)">{t('settingAgents')}</h3>
         <p className="m-0 mt-1 text-xs leading-5 text-(--dsw-alias-label-secondary)">{t('settingAgentsHelp')}</p>
@@ -106,47 +133,52 @@ export function Agents(): ReactNode {
             {t('settingAgentsDefault', { model: `${fallback.provider} / ${fallback.model}${fallback.reasoningEffort ? ` · ${fallback.reasoningEffort}` : ''}` })}
           </p>
         )}
-        {catalog.error && (
-          <p role="alert" className="m-0 mt-1.5 text-xs text-(--dsw-alias-state-error-primary)">{t('settingAgentsCatalogError', { error: catalog.error.message })}</p>
-        )}
       </header>
-      {ROLES.map(({ role, label, description, icon: Icon }) => {
-        const entry = current[role]
-        return (
-          <div key={role} className="flex flex-wrap items-center justify-between gap-3 border-t border-(--dsw-alias-border-l3) px-5 py-4">
-            <div className="flex min-w-0 items-start gap-2.5">
-              <span className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-(--dsw-alias-card-fill) text-(--dsw-alias-label-secondary)">
-                <Icon width={14} height={14} />
-              </span>
-              <div className="min-w-0">
-                <h4 className="m-0 text-[13px] leading-5 font-medium text-(--dsw-alias-label-primary)">{t(label)}</h4>
-                <p className="m-0 mt-0.5 text-xs leading-5 text-(--dsw-alias-label-secondary)">{t(description)}</p>
-                {failed === role && <p role="alert" className="m-0 mt-1 text-xs text-(--dsw-alias-state-error-primary)">{t('settingAgentsFailed')}</p>}
-                {role === 'worker' && presetFailed && <p role="alert" className="m-0 mt-1 text-xs text-(--dsw-alias-state-error-primary)">{t('settingWorkerPresetFailed')}</p>}
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              {role === 'worker' && presets.data && (
-                <PresetSelect
-                  catalog={presets.data}
-                  pending={saveAgentPreset.isPending}
-                  onSelect={submitPreset}
-                />
-              )}
-              <ModelSelect
-                catalog={catalogue}
-                value={entry}
-                pending={pending?.role === role ? pending.selection : null}
-                disabled={pending !== null && pending.role !== role}
-                loading={catalog.isFetching}
-                error={catalog.error?.message ?? null}
-                onReload={() => { void catalog.refetch() }}
-                onSelect={selection => submitModel(role, selection)}
-              />
+      {ROLES.map(({ role, label, description, icon: Icon }) => (
+        <div key={role} className="flex flex-wrap items-center justify-between gap-3 border-t border-(--dsw-alias-border-l3) px-5 py-4">
+          <div className="flex min-w-0 items-start gap-2.5">
+            <span className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-(--dsw-alias-card-fill) text-(--dsw-alias-label-secondary)">
+              <Icon width={14} height={14} />
+            </span>
+            <div className="min-w-0">
+              <h4 className="m-0 text-[13px] leading-5 font-medium text-(--dsw-alias-label-primary)">{t(label)}</h4>
+              <p className="m-0 mt-0.5 text-xs leading-5 text-(--dsw-alias-label-secondary)">{t(description)}</p>
+              {failed === role && <p role="alert" className="m-0 mt-1 text-xs text-(--dsw-alias-state-error-primary)">{t('settingAgentsFailed')}</p>}
+              {role === 'worker' && presetFailed && <p role="alert" className="m-0 mt-1 text-xs text-(--dsw-alias-state-error-primary)">{t('settingWorkerPresetFailed')}</p>}
             </div>
           </div>
-        )
-      })}
-    </section>
+          <div className="flex shrink-0 items-center gap-2">
+            {role === 'worker' && (
+              <PresetSelect
+                catalog={presets.data}
+                value={draft.workerPreset}
+                pending={pending}
+                onSelect={(preset) => {
+                  changePreset(preset)
+                  return Promise.resolve()
+                }}
+              />
+            )}
+            <ModelSelect
+              catalog={catalogue}
+              value={draft.models[role]}
+              pending={null}
+              disabled={pending}
+              loading={catalog.isFetching}
+              error={catalog.error?.message ?? null}
+              onReload={() => { void catalog.refetch() }}
+              onSelect={(selection) => {
+                change(role, selection)
+                return Promise.resolve(true)
+              }}
+            />
+          </div>
+        </div>
+      ))}
+      <footer className="flex items-center justify-end gap-2 border-t border-(--dsw-alias-border-l3) bg-(--dsw-alias-card-fill) px-5 py-3">
+        <Button type="button" size="sm" variant="ghost" disabled={pending || !dirty} onClick={discard}>{t('settingDiscard')}</Button>
+        <Button type="submit" size="sm" variant="primary" disabled={pending || !dirty}>{t(pending ? 'channelSaving' : 'settingSave')}</Button>
+      </footer>
+    </form>
   )
 }
