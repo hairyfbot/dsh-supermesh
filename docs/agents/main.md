@@ -49,7 +49,7 @@
 | `attach_thread_to_ticket` | `ticketId, threadId, note?` | 已有票接管一条新话题 |
 | `unlink_thread` | `ticketId, threadId, reason` | 摘掉挂错的话题，和 attach 对称 |
 | `create_ticket` | `title, projectId, threadIds[], description?` | 初始 `status=queued` |
-| `dispatch_ticket` | `ticketId, message?` | 派活：`Inbox(kind=ticket)`，会唤醒终态的票 |
+| `dispatch_ticket` | `ticketId, message?` | 派活：`Inbox(kind=ticket)`；终态的票不派，重新开工另开一张 |
 | `note_ticket` | `ticketId, text` | 通报：`Inbox(kind=notice)`，**不改状态、不唤醒** |
 | `list_ticket` | `status?, projectId?, attentionOnly?` | 全局任务 |
 | `ask_user` | `question, triggerId?` | 建 `Inbox(type=user, kind=ask)` |
@@ -87,7 +87,7 @@
 两个动作严格对称，不会留下「订阅没了、路由还在」的孤儿话题。
 
 **② 开票与派活** —— `create_ticket`、`dispatch_ticket`。
-`dispatch_ticket` 派活（会唤醒终态的票），`note_ticket` 只传信息（不动状态）。
+`dispatch_ticket` 派活（终态的票不派），`note_ticket` 只传信息（不动状态）。
 **拿不准就 `note_ticket`**：代价不对称 —— 该通报却派了活，会多一个 Worker 去干不存在的活；
 反过来只多一轮 `ask`，不坏事。
 
