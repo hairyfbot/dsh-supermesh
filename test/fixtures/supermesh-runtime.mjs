@@ -301,28 +301,52 @@ const cases = {
       assert.notEqual(other.code, 0, 'unconfigured credential hosts must fail without prompting')
       assert.equal(`${other.output}${other.error}`.includes(botToken), false)
       assert.equal(`${other.output}${other.error}`.includes(personalToken), false)
-      // Windows 上不再有 git shim（.cmd 会吃掉 ^，无扩展名的 sh 版又会挡住 PowerShell 的真 git），
-      // 角色会话的 git 身份回落到环境里的全局配置；POSIX 上 sh shim 仍然切到 bot 的 gitconfig。
-      const botIdentity = process.platform !== 'win32'
+      // POSIX 上角色会话的 git shim 切到 bot 的 gitconfig；Windows 没有 git shim
+      // （.cmd 会吃掉 ^，无扩展名的 sh 版又会挡住 PowerShell 的真 git），改为把插件 gitconfig
+      // 挂到仓库 worktree gitdir 的 includeIf 上。主 checkout 不受影响。
       for (const cwd of [directory, linked]) {
+        const isWorktree = cwd === linked
         const name = await native('git config user.name', cwd, { DSH_SUPERMESH_ROLE: 'worker' })
         const email = await native('git config user.email', cwd, { DSH_SUPERMESH_ROLE: 'worker' })
+        const botIdentity = process.platform !== 'win32' || isWorktree
         if (botIdentity) {
-          assert.equal(name.code, 0, `${cwd === directory ? 'main repository' : 'linked worktree'} must resolve commit name (${describeRun(name)})`)
+          assert.equal(name.code, 0, `${isWorktree ? 'linked worktree' : 'main repository'} must resolve commit name (${describeRun(name)})`)
           assert.equal(name.output.trim(), metadata.commitName)
-          assert.equal(email.code, 0, `${cwd === directory ? 'main repository' : 'linked worktree'} must resolve commit email`)
+          assert.equal(email.code, 0, `${isWorktree ? 'linked worktree' : 'main repository'} must resolve commit email`)
           assert.equal(email.output.trim(), metadata.commitEmail)
         }
         else {
-          assert.equal(name.output.trim(), '', `Windows role sessions must keep the ambient git identity (${describeRun(name)})`)
-          assert.equal(email.output.trim(), '', `Windows role sessions must keep the ambient git identity (${describeRun(email)})`)
+          assert.equal(name.output.trim(), '', `Windows main checkouts must keep the ambient git identity (${describeRun(name)})`)
+          assert.equal(email.output.trim(), '', `Windows main checkouts must keep the ambient git identity (${describeRun(email)})`)
         }
         const outside = await native('git config user.name', cwd)
-        assert.notEqual(outside.output.trim(), metadata.commitName, 'sessions outside the four roles must keep their own git identity')
+        if (process.platform === 'win32' && isWorktree)
+          // Windows 的 includeIf 挂在 worktree gitdir 上，无法按角色区分；插件创建的 worktree 内一律用 bot 身份。
+          assert.equal(outside.output.trim(), metadata.commitName, 'Windows worktrees attach the bot identity at the path level')
+        else
+          assert.notEqual(outside.output.trim(), metadata.commitName, 'sessions outside the four roles must keep their own git identity')
       }
-      const merging = await native('gh-default auth token', directory, role)
-      assert.equal(`${merging.output}${merging.error}`.includes(botToken), false, 'the default-login merge entry must never answer with the bot credential')
-      assert.notEqual(merging.output.trim(), botToken)
+      const authored = await native('git -c core.hooksPath= -c commit.gpgSign=false commit --allow-empty -m \'worktree identity check\'; git log -1 --format=\'%an <%ae>\'', linked, { DSH_SUPERMESH_ROLE: 'worker' })
+      assert.equal(authored.code, 0, `worktree commits must resolve an author (${describeRun(authored)})`)
+      assert.equal(authored.output.trim().endsWith(`${metadata.commitName} <${metadata.commitEmail}>`), true, 'worktree commits must be authored by the bot identity')
+      // 凭据也必须跟着进入 worktree：Windows 没有 git shim，includeIf 里的 helper 仍要拿到 bot token。
+      const worktreeCredential = await run(['git', 'credential', 'fill'], linked, 'protocol=https\nhost=github.com\n\n', { DSH_SUPERMESH_ROLE: 'worker' })
+      assert.equal(worktreeCredential.code, 0, `worktree git must use the bot credential helper (${describeRun(worktreeCredential)})`)
+      assert.equal(worktreeCredential.output.includes(`password=${botToken}`), true, 'worktree credential helper must return the bot token')
+      assert.equal(worktreeCredential.output.includes(personalToken), false)
+      assert.equal(worktreeCredential.output.includes(gitlabToken), false)
+      // gh-default 只保留自动合并：发布子命令在 shim 层被拒绝，不会把人类账号带进发布链。
+      const publish = await native('gh-default pr create --repo example/supermesh-shell --base main --head dsh/shell-test', directory, role)
+      assert.notEqual(publish.code, 0, `gh-default must refuse publishing (${describeRun(publish)})`)
+      assert.equal(`${publish.output}${publish.error}`.includes('only allows auto-merge'), true, 'the refusal must explain the auto-merge-only rule')
+      assert.equal(`${publish.output}${publish.error}`.includes(botToken), false)
+      const directMerge = await native('gh-default pr merge 1 --merge --repo example/supermesh-shell', directory, role)
+      assert.notEqual(directMerge.code, 0, `gh-default must refuse a direct merge (${describeRun(directMerge)})`)
+      assert.equal(`${directMerge.output}${directMerge.error}`.includes('only allows auto-merge'), true)
+      const merging = await native('gh-default pr merge 1 --auto --merge --match-head-commit deadbeef --repo x', directory, role)
+      assert.notEqual(merging.code, 0, 'the invalid repository must fail inside gh, not in the shim')
+      assert.equal(`${merging.output}${merging.error}`.includes('only allows auto-merge'), false, 'the guard must let the auto-merge command reach the CLI')
+      assert.equal(`${merging.output}${merging.error}`.includes(botToken), false, 'merged commands must never use the bot credential')
       if (process.env.SUPERMESH_TEST_GLAB_DIR) {
         const glabRole = { GITLAB_TOKEN: personalToken, GLAB_TOKEN: personalToken, OAUTH_TOKEN: personalToken, CI_JOB_TOKEN: personalToken, DSH_SUPERMESH_ROLE: 'worker' }
         const auth = await native(`glab config get token --host ${gitlabHost}`, gitlabDirectory, glabRole)

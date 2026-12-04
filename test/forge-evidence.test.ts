@@ -191,11 +191,19 @@ describe('shellEvidence', () => {
   it('recognizes spawn and execFile argv forms inside run_code', () => {
     const evidence = shellEvidence([
       program('run4', 'spawn(\'git\', [\'push\', \'-u\', \'origin\', \'feat/argv\'])'),
-      program('run5', 'execFileSync(\'gh-default\', [\'pr\', \'create\', \'--fill\'])'),
+      program('run5', 'execFileSync(\'gh\', [\'pr\', \'create\', \'--fill\'])'),
       result('run5', 'https://github.com/owner/repo/pull/42'),
     ])
     expect(evidence.pushed).toBe(true)
     expect(evidence.urls).toEqual(['https://github.com/owner/repo/pull/42'])
+  })
+
+  it('ignores a create spawned through the default-login wrapper', () => {
+    const evidence = shellEvidence([
+      program('run7', 'execFileSync(\'gh-default\', [\'pr\', \'create\', \'--fill\'])'),
+      result('run7', 'https://github.com/owner/repo/pull/43'),
+    ])
+    expect(evidence).toEqual({ urls: [], branches: [], pushed: false })
   })
 
   it('ignores run_code code that only mentions unrelated git commands', () => {
@@ -228,12 +236,12 @@ describe('githubEvidence', () => {
     expect(evidence.branches).toEqual([])
   })
 
-  it('reads the pull request a channel wrapper created', () => {
+  it('ignores a pull request created through the default-login wrapper', () => {
     const evidence = githubEvidence([
       dispatch('call_wrapper', 'pwsh', 'gh-default pr create --repo dsh-tauri/deepseek-harness-desktop --base main --head dsh/T-050 --title "x" --body "y"'),
       result('call_wrapper', 'exit=0\nhttps://github.com/dsh-tauri/deepseek-harness-desktop/pull/1640\n'),
     ], repository)
-    expect(evidence.urls).toEqual(['https://github.com/dsh-tauri/deepseek-harness-desktop/pull/1640'])
+    expect(evidence).toEqual({ urls: [], branches: [], forks: [], pushed: false })
   })
 
   it('reads the pull request a direct pwsh call created', () => {
@@ -293,7 +301,7 @@ describe('githubEvidence', () => {
 
   it('reads a pull request run_code created directly', () => {
     const evidence = githubEvidence([
-      program('call_spawn_create', 'execSync(\'gh-default pr create --fill --base main\', { encoding: \'utf8\' })'),
+      program('call_spawn_create', 'execSync(\'gh pr create --fill --base main\', { encoding: \'utf8\' })'),
       result('call_spawn_create', 'https://github.com/dsh-tauri/deepseek-harness-desktop/pull/1642'),
     ], repository)
     expect(evidence.urls).toEqual(['https://github.com/dsh-tauri/deepseek-harness-desktop/pull/1642'])

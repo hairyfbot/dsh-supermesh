@@ -12,6 +12,17 @@ GitHub 用 `gh pr create`，GitLab 用 `glab mr create` 发布。
 发布前检查当前分支、origin 和已有 PR/MR。**复用当前票分支的已有结果，避免重复发布。**
 不要自动纳入不明文件；仅提交本任务明确暂存的改动，发布前确认本任务改动已全部提交。
 
+## 发布
+
+发布前先确认机器人对目标仓库有没有写权限：`gh api repos/<owner>/<repo> --jq .permissions.push`。
+有写权限就推 `origin`，再 `gh pr create --repo <owner>/<repo> --base <分支>` 开 PR。
+
+没有写权限时不要改用人类账号，也不要用 `gh-default`：用机器人身份 fork
+（`gh repo fork <owner>/<repo> --clone=false --remote=false`，机器人登录名用 `gh api user --jq .login` 取），
+把票分支推到 `https://github.com/<bot>/<repo>.git`（可以加名为 `fork` 的 remote），
+再 `gh pr create --repo <owner>/<repo> --head <bot>:<票分支>`；后续 push 继续推 fork。
+fork 建不出来（机器人无权建 fork、组织策略禁止）就用 `ask` 说明卡点，不得使用人类账号发布。
+
 **推送前先确认 PR 还开着。** 用 `gh pr view <number> --json state,mergedAt`（GitLab 用 `glab mr view`）确认状态。
 已合并或已关闭说明这张票已经结束、授权已经收回：立刻停手，不要推送、不要改基到新 main、不要另开 PR。
 `report` 报「工单已结束」是同一个信号，收到就停，不要再做任何外部动作。
@@ -65,6 +76,7 @@ GitHub 自动合并由你按交付要求直接调用原生 CLI，不经宿主合
 运行上下文给出当前 autoMerge 和 autoMergeMaxLines；**不要从消息猜造或更改这些配置**。
 
 发布用 `gh` 和 `glab` 的渠道机器人身份；**自动合并必须使用 `gh-default`**，它绕过机器人配置、使用你默认登录的 gh 账号。
+`gh-default` 只接受自动合并的两条命令，shim 会拒绝 `pr create` 等其它子命令；发布、推送、查询一律走机器人身份的 `gh` / `glab`。
 未开启 autoMerge 时所有 PR 均由人工合并。
 
 仅对你从当前票分支打开且已 ready 的 PR，在 additions + deletions 严格小于 autoMergeMaxLines、
