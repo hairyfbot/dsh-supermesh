@@ -37,11 +37,16 @@ export const report = defineTool({
     if (!worker || worker.status === 'ended')
       throw new Error('Worker 已结束')
     // 先挂变更请求再写 report：ready 会在同一笔事务里结算票，晚挂就会先被判成「没有 PR」。
-    if (args.changeRequest !== undefined && !(await forge.bind(identity.ticketId, args.changeRequest))) {
-      const ticket = await db.ticket.findById(identity.ticketId)
-      if (!ticket || ['done', 'completed', 'cancelled'].includes(ticket.status))
-        throw new Error('工单已结束')
-      throw new Error('changeRequest 不是这个项目仓库的 PR/MR 地址')
+    if (args.changeRequest !== undefined) {
+      const bound = await forge.bind(identity.ticketId, args.changeRequest)
+      if (!bound.ok) {
+        const ticket = await db.ticket.findById(identity.ticketId)
+        if (!ticket || ['done', 'completed', 'cancelled'].includes(ticket.status))
+          throw new Error('工单已结束')
+        if (bound.reason === 'owned')
+          throw new Error(`这个变更请求已经绑定在 ${bound.owner} 上：一个 PR 只能属于一张票，不能同时挂到两张。`)
+        throw new Error('changeRequest 不是这个项目仓库的 PR/MR 地址')
+      }
     }
     await db.worker.reportProgress(worker.id, args.state, args.summary)
     return JSON.stringify({ recorded: true, state: args.state })

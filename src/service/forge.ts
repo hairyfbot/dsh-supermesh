@@ -23,6 +23,11 @@ const reconciled = new Set<string>()
 /** 确认过不是 Worker 的会话：主编排、项目编排的每条工具结果都查一次库没有意义。 */
 const outsiders = new Set<string>()
 
+/** 挂变更请求的结果：拒绝时带上原因，占用者用于向发起方说清这条 PR 归谁。 */
+export type BindResult
+  = | { readonly ok: true }
+    | { readonly ok: false, readonly reason: 'repository' | 'closed' | 'bound' | 'owned', readonly owner?: string }
+
 export const forge = defineService({
   /**
    * Worker 会话里出现开单证据时把变更请求挂到票上。
@@ -48,7 +53,9 @@ export const forge = defineService({
         return
       reconciled.add(ticket.id)
       // 回合结束才回读日志：工具结果阶段只读已经折好的绑定，别把整份日志翻一遍。
-      await attach(ticket, await evidenceOf(source, project, ticket, worker.branch ?? null, event.type === 'turn/end', true))
+      const bound = await attach(ticket, await evidenceOf(source, project, ticket, worker.branch ?? null, event.type === 'turn/end', true))
+      if (!bound.ok && bound.reason === 'owned')
+        getServerContext<Context>(server).logger.warn('supermesh: forge binding for %s refused: change request already owned by %s', ticket.id, bound.owner)
     }
     catch (error) {
       getServerContext<Context>(server).logger.warn('supermesh: forge binding failed for %s: %s', source.id, error instanceof Error ? error.message : String(error))
@@ -79,24 +86,35 @@ export const forge = defineService({
   },
   /**
    * Worker 在 report 里带上的变更请求地址：会话证据链漏掉时靠它兜底挂票。
-   * 地址必须属于这张票的项目仓库，否则什么都不写。
+   * 地址必须属于这张票的项目仓库，且这条变更请求还没被别的票认领，否则什么都不写。
    */
-  async bind(ticketId: string, url: string): Promise<boolean> {
+  async bind(ticketId: string, url: string): Promise<BindResult> {
     const target = url.trim()
     if (!target)
-      return false
+      return { ok: false, reason: 'repository' }
     const ticket = await db.ticket.findById(ticketId)
     if (!ticket || ['done', 'completed', 'cancelled'].includes(ticket.status))
-      return false
+      return { ok: false, reason: 'closed' }
     if (ticket.prUrl === target)
-      return true
+      return { ok: true }
     const project = await db.project.findById(ticket.projectId)
     if (!project?.enabled || !(await changeRequestOf(ticket, project, target)))
-      return false
-    await attach(ticket, [target])
-    return (await db.ticket.findById(ticket.id))?.prUrl === target
+      return { ok: false, reason: 'repository' }
+    return attach(ticket, [target])
   },
 })
+
+/**
+ * 官方 forge 会话把 `gh pr view` / `edit` / `checkout` 选中的 PR 记成 `referenced`，
+ * 那只是「看过」，不是这张票的活。只有 Worker 自己开出来的（`created`）
+ * 和按自己推的分支反查到的（`discovered`）才构成归属，`tracked` 同理不算。
+ */
+export function ownedChangeRequestUrls(entries: readonly { url: string, origin: string }[], repository: string | null): string[] {
+  return entries
+    .filter(entry => entry.origin === 'created' || entry.origin === 'discovered')
+    .map(entry => entry.url)
+    .filter(url => repository !== null && githubRepositoryOf(url) === repository)
+}
 
 /** 回合结束才回读整份会话日志；只有活着的会话才值得让官方按分支反查。 */
 async function evidenceOf(source: Session, project: Project, ticket: Ticket, branch: string | null, settled: boolean, live: boolean): Promise<string[]> {
@@ -128,8 +146,8 @@ async function githubUrls(source: Session, project: Project, branch: string | nu
       await service.discoverBranch(source, project.remoteUrl, branch)
   }
   // 推送发现由官方按 git push 结果自己做；这里只读它折出来的绑定，不拿分支名去猜。
-  const official = service
-    ? service.changeRequests(source).map(entry => entry.url).filter(url => githubRepositoryOf(url) === repository)
+  const official = service && repository
+    ? ownedChangeRequestUrls(service.changeRequests(source), repository)
     : []
   const urls = [...new Set([...official, ...evidence.urls])]
   if (urls.length || !repository)
@@ -243,7 +261,7 @@ async function openMergeRequests(site: string, scope: string, branch: string): P
   return urls
 }
 
-/** report 兜底来的地址同样要过仓库归属校验：Worker 不能把票挂到别人的 PR 上。 */
+/** report 兜底来的地址同样要过两道校验：属于这张票的项目仓库，且还没被别的票认领。 */
 async function changeRequestOf(ticket: Ticket, project: Project, url: string): Promise<boolean> {
   if (ticket.channelId === 'github') {
     const repository = project.remoteUrl ? githubResource.of(project.remoteUrl) : null
@@ -257,18 +275,24 @@ async function changeRequestOf(ticket: Ticket, project: Project, url: string): P
 }
 
 /** 挂票并订阅 PR 话题：采集只轮询有票订阅的 PR，不建这条链接就永远等不到状态与结单。 */
-async function attach(ticket: Ticket, urls: readonly string[]): Promise<void> {
+async function attach(ticket: Ticket, urls: readonly string[]): Promise<BindResult> {
+  let refusal: BindResult = { ok: false, reason: 'repository' }
   for (const url of urls) {
     const current = await db.ticket.findById(ticket.id)
-    if (!current || current.prUrl)
-      return
+    if (!current)
+      return { ok: false, reason: 'closed' }
+    if (current.prUrl)
+      return current.prUrl === url ? { ok: true } : { ok: false, reason: 'bound' }
     const threadId = await ensureThread(current, url)
     if (!threadId)
       continue
-    await db.ticketThread.link(current.id, threadId, now())
-    // 只写 prUrl：状态与 CI 归采集侧，别把并发读到的结果覆盖成空。
-    await db.ticket.save(current.id, { prUrl: url })
+    // 一条 PR 只归一张票：别人已经认领的地址既不写 prUrl，也不替它建订阅。
+    const claim = await db.ticket.claimPullRequest(current.id, threadId, url, now())
+    if (claim.ok)
+      return claim
+    refusal = claim
   }
+  return refusal
 }
 
 async function ensureThread(ticket: Ticket, url: string): Promise<string | null> {

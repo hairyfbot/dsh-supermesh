@@ -132,7 +132,7 @@ stateDiagram-v2
 → `idle`（跑过一轮、Worker 已结束，等新触发）或 `review`（报 `ready` 且票归属某个变更请求）
 → `done` / `completed` / `cancelled`。
 
-**`ready` 的落点看有没有变更请求。** `prUrl` 或任一 PR 话题都算归属：有就进 `review` 等人审，
+**`ready` 的落点看有没有变更请求。** `prUrl` 或建票来源里的 PR 话题都算归属：有就进 `review` 等人审，
 没有就是正常完成，直接 `completed` —— 没有 PR 可审的票不该停在 `review`，也不该退回 `idle` 等一个不会来的触发。
 
 **没有 `draft`。** 任务一旦存在，`projectId` 就必须确定 ——「还没想好归谁」属于话题分诊。
@@ -463,17 +463,24 @@ PR 合并 / 关闭 → closePull → threadClosed(thread, outcome, at)
 
 挂票只认 **Worker 会话自己的 shell 证据**。分支名不参与匹配。
 
-| 证据 | 从哪来 | 绑定来源 |
-| --- | --- | --- |
-| `gh pr create` 打印的 PR 地址 | 官方 `forgeSession` 的会话投影 | `created` |
-| `gh pr view` / `edit` / `checkout` 选中的 PR | 同上 | `referenced` |
-| `git push` 之后按被推分支反查打开的 PR | 同上（`forge.findByHead`） | `discovered` |
-| `glab mr create` 打印的 MR 地址 | 插件读 Worker 会话的 `tool/result` | 直接挂票 |
-| `git push` 之后按 `source_branch` 反查打开的 MR | 插件查 GitLab API | 直接挂票 |
+| 证据 | 从哪来 | 绑定来源 | 能算这张票的活 |
+| --- | --- | --- | :-: |
+| `gh pr create` 打印的 PR 地址 | 官方 `forgeSession` 的会话投影 | `created` | ✅ |
+| `gh pr view` / `edit` / `checkout` 选中的 PR | 同上 | `referenced` | ❌ 只是看过 |
+| `git push` 之后按被推分支反查打开的 PR | 同上（`forge.findByHead`） | `discovered` | ✅ |
+| `glab mr create` 打印的 MR 地址 | 插件读 Worker 会话的 `tool/result` | 直接挂票 | ✅ |
+| `git push` 之后按 `source_branch` 反查打开的 MR | 插件查 GitLab API | 直接挂票 | ✅ |
+
+**一条 PR 只归一张票。** `prUrl` 是唯一归属记录，只能由认领写入：
+票已经绑了别的 PR、或这条 PR 已经属于另一张未取消的票时，第二次挂载被拒绝并说明占用者。
+`gh pr view` 看过别人的 PR 不是归属证据 —— 否则 Worker 只是读了一眼，就把那张 PR 挂到自己的票上。
 
 Worker 回合结束时插件把证据里的地址写进票的 `prUrl` 并订阅那条 PR 话题；
 采集侧随后按 `prUrl` 反查就能接回票，合并 / 关闭照常推成 `done`。
 运行时启动后还会给 `idle` / `review` 里 `prUrl` 为空的票补挂一次，历史票因此能自己收尾。
+
+结单也只认票自己的变更请求：`prUrl` 指向的那条 PR，或建票时的触发来源本身就是 PR 话题。
+订阅只决定消息投给谁，**不构成结单依据** —— 被误挂上别票 PR 的话题，合并时不能让这张票结单。
 
 ### 8.5 两套 CI
 

@@ -92,11 +92,21 @@ export const attach_thread_to_ticket = defineTool({
     const links = await db.ticketThread.listByTicket(ticket.id)
     if (links.some(row => row.threadId === thread.id))
       return JSON.stringify({ linked: true, existing: true })
-    if (!await db.ticketThread.link(ticket.id, thread.id, new Date().toISOString()))
+    if (thread.kind === 'pull' && thread.url) {
+      // 一条 PR 只归一张票：别人已经认领的 PR 不能再挂到这张票上，
+      // 否则那条 PR 合并时两张票都会被结单，没做的那张成了静默的成功假象。
+      const claim = await db.ticket.claimPullRequest(ticket.id, thread.id, thread.url, new Date().toISOString())
+      if (!claim.ok) {
+        if (claim.reason === 'owned')
+          throw new Error(`这条变更请求已经绑定在 ${claim.owner} 上：一个 PR 只能属于一张票，不能同时挂到两张。`)
+        if (claim.reason === 'bound')
+          throw new Error(`这张票已经绑定了另一个变更请求（${(await db.ticket.findById(ticket.id))?.prUrl}），不能再挂第二个。`)
+        throw new Error('工单已结束')
+      }
+    }
+    else if (!await db.ticketThread.link(ticket.id, thread.id, new Date().toISOString())) {
       return JSON.stringify({ linked: true, existing: true })
-    // 采集侧只按票上记下的 prUrl 认领 PR：手工挂上的 PR 话题不写这一列，prState 永远采不到。
-    if (thread.kind === 'pull' && thread.url && !ticket.prUrl)
-      await db.ticket.save(ticket.id, { prUrl: thread.url })
+    }
     await db.inbox.enqueue({ type: 'project', projectId: ticket.projectId, origin: 'main', kind: 'ticket', ticketId: ticket.id, threadId: thread.id, message: args.note ?? thread.title })
     return JSON.stringify({ linked: true })
   },
