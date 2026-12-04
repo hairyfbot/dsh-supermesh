@@ -27,6 +27,9 @@ import { defineService } from '@/utils/service'
 /** 没有活票的话题，最后一次活动超过这个时长就不再轮询（官方 POLL_HORIZON_MS）。 */
 const POLL_HORIZON_MS = 14 * 24 * 3600_000
 
+/** 做完的票：人再 @ 可以唤醒它，但它已经不占着这条话题。 */
+const FINISHED_TICKET_STATUS: readonly TicketRow['status'][] = ['done', 'completed']
+
 /** 同话题投递串行化：同一时刻只允许一条在途，避免重复发言。 */
 const publishing = new Map<string, Promise<void>>()
 
@@ -102,25 +105,27 @@ export const courier = defineService({
    * 人叫停的票保留订阅，但那条线已经停了：既不投递，也不借订阅把票拉回来。
    * 所以只剩已取消的票跟着时，人的话回主编排重新分诊 —— 那里的新活要重新接受；
    * 机器人和 CI 在同样的情况下只是上下文，不叫醒任何人。
+   *
+   * 一条话题可以先后跟过多张票（做完的那张不挡新活）。当前工作线是最后一张：
+   * 只要还有活票跟着，人新的 @ 就归它，更早的终态票不能被一起拉起来变成两条并行的工作线。
    */
   recipients(input: { thread: ThreadRow, tickets: TicketRow[], human: boolean, mentioned: boolean, fresh: boolean }): { revive: { ticket: TicketRow, target: TriggerTarget }[], follow: { ticket: TicketRow, target: TriggerTarget }[], fallback: TriggerTarget | null } {
     const revive: { ticket: TicketRow, target: TriggerTarget }[] = []
     const follow: { ticket: TicketRow, target: TriggerTarget }[] = []
-    let following = false
-    for (const ticket of input.tickets) {
-      if (ticket.status === 'cancelled')
-        continue
-      following = true
+    const followers = input.tickets.filter(ticket => ticket.status !== 'cancelled')
+    const current = followers.at(-1)
+    const working = followers.some(ticket => !FINISHED_TICKET_STATUS.includes(ticket.status))
+    for (const ticket of followers) {
       const target = courier.route(input.thread, ticket)
-      if (ticket.status === 'done' || ticket.status === 'completed') {
+      if (FINISHED_TICKET_STATUS.includes(ticket.status)) {
         // 重读同一条旧 @ 不算新事实：只有第一次读到、或编辑后补上 @ 才唤醒。
-        if (input.fresh && input.mentioned)
+        if (!working && input.fresh && input.mentioned && ticket.id === current?.id)
           revive.push({ ticket, target })
         continue
       }
       follow.push({ ticket, target })
     }
-    if (following)
+    if (followers.length)
       return { revive, follow, fallback: null }
     // 判过 ignore 的话题不再打扰主编排，除非有人又 @ 了我们 —— 与未订阅话题的准入规则一致。
     const ignored = input.thread.triage === 'ignored' && !input.mentioned

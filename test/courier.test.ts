@@ -88,6 +88,18 @@ describe('订阅里谁收到触发', () => {
     expect(plan.follow).toEqual([])
     expect(plan.fallback).toBeNull()
   })
+  it('同一话题先后跟过多张票时，人新的 @ 只归当前那张', () => {
+    const plan = courier.recipients({ thread: thread('p1', 'claimed'), tickets: [ticket('T-1', 'p1', 'completed'), ticket('T-2', 'p1', 'queued')], human: true, mentioned: true, fresh: true })
+    expect(plan.follow.map(item => item.ticket.id)).toEqual(['T-2'])
+    expect(plan.revive).toEqual([])
+    expect(plan.fallback).toBeNull()
+  })
+  it('没有活票跟着时，只唤醒当前那张做完的票', () => {
+    const plan = courier.recipients({ thread: thread('p1', 'claimed'), tickets: [ticket('T-1', 'p1', 'done'), ticket('T-2', 'p1', 'completed')], human: true, mentioned: true, fresh: true })
+    expect(plan.revive.map(item => item.ticket.id)).toEqual(['T-2'])
+    expect(plan.follow).toEqual([])
+    expect(plan.fallback).toBeNull()
+  })
 })
 
 describe('渠道错误归一', () => {
