@@ -1,13 +1,20 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { ticketAllowed } from '@/channel/_shared/admission'
+import {
+  consumeTicketApprovalGrant,
+  hasTicketApprovalGrant,
+  isChatChannelId,
+  resolveEffectiveTicketPolicy,
+} from '@/channel/chat'
 import { db } from '@/database'
 import { latestTriggerStrength } from '@/service/admission'
+import { chat } from '@/service/chat'
 import { session } from '@/service/session'
 import { setting } from '@/service/setting'
 
 export const create_ticket = defineTool({
   name: 'create_ticket',
-  description: '开一张票。任务一旦存在，projectId 就必须确定。没 @ bot 的触发只是 inferred 候选，inferred 模式不是 auto 时会被拒绝；strength 为 self（你自己开的 issue）不是 inferred，不受这条限制。',
+  description: '开一张票。任务一旦存在，projectId 就必须确定。没 @ bot 的触发只是 inferred 候选，inferred 模式不是 auto 时会被拒绝；聊天群聊被动触发（require_approval）须先经 ask_user(approval) 获批；strength 为 self（你自己开的 issue）不是 inferred，不受这条限制。',
   parameters: {
     title: {
       type: 'string',
@@ -44,9 +51,42 @@ export const create_ticket = defineTool({
       throw new Error('当前会话没有 Supermesh 身份')
     if (identity.role !== 'main')
       throw new Error('仅主编排可调用')
+
     const admission = await latestTriggerStrength(args.threadIds, args.triggerId)
-    if (admission && !ticketAllowed(admission.strength, (await setting.load()).inferred))
-      throw new Error(`触发 ${admission.triggerId} 没有 @ bot，只是 inferred 候选，当前 inferred 模式不是 auto：只能做分诊记录，不能建票。要开工请让人 @ bot 一次，或在设置里把 inferred 改成 auto。你自己开的 issue 强度是 self，不走这条限制。`)
+    if (admission) {
+      const trigger = await db.trigger.findById(admission.triggerId)
+      const thread = trigger
+        ? await db.thread.findById(trigger.threadId)
+        : (args.threadIds[0] ? await db.thread.findById(args.threadIds[0]) : undefined)
+
+      if (thread?.kind === 'chat' && isChatChannelId(thread.channelId)) {
+        const directOrSelf = Boolean(trigger?.mentioned) || admission.strength === 'self'
+        if (!directOrSelf) {
+          const policy = await resolveEffectiveTicketPolicy(thread.channelId, thread.id, id => chat.loadConfig(id))
+          if (policy === 'require_approval') {
+            const granted = await hasTicketApprovalGrant(thread.channelId, {
+              triggerId: admission.triggerId,
+              threadId: thread.id,
+              threadIds: args.threadIds,
+            })
+            if (!granted) {
+              throw new Error(`触发 ${admission.triggerId} 来自群聊被动监听（inferred），当前建单策略为 require_approval，未经人工确认不能直接建票。请先调用 ask_user（带上 triggerId: "${admission.triggerId}" 与 approval: { title, projectId, summary }）发起建单确认，待收到批准回复后再调用 create_ticket。`)
+            }
+          }
+        }
+        const created = await db.ticket.createWithThreads(args.projectId, args.title, args.threadIds, args.description)
+        await consumeTicketApprovalGrant(thread.channelId, {
+          triggerId: admission.triggerId,
+          threadId: thread.id,
+          threadIds: args.threadIds,
+        })
+        return JSON.stringify(created)
+      }
+
+      if (!ticketAllowed(admission.strength, (await setting.load()).inferred))
+        throw new Error(`触发 ${admission.triggerId} 没有 @ bot，只是 inferred 候选，当前 inferred 模式不是 auto：只能做分诊记录，不能建票。要开工请让人 @ bot 一次，或在设置里把 inferred 改成 auto。你自己开的 issue 强度是 self，不走这条限制。`)
+    }
+
     return JSON.stringify(await db.ticket.createWithThreads(args.projectId, args.title, args.threadIds, args.description))
   },
 })

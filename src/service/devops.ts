@@ -13,10 +13,12 @@ import { createRouteDispatcher } from '@deepseek-ai/dsh-http-proxy'
 import { getServerContext } from 'dsh-h3/utils'
 import { fetch } from 'undici'
 import { channelProxyEnvironment } from '@/channel/_shared/proxy'
+import { isChatChannelId } from '@/channel/chat'
 import { DSH_PLUGIN_HOME } from '@/config/paths'
 import { db } from '@/database'
 import { server } from '@/server'
 import { channel } from '@/service/channel'
+import { chat } from '@/service/chat'
 import { verificationRequest } from '@/service/devops.verification'
 import { shell } from '@/service/shell'
 import { noreplyEmail } from '@/utils/git-identity'
@@ -37,6 +39,8 @@ const lifetime = 10 * 60 * 1000
 
 export const devops = defineService({
   async start(channelId: string, host?: string): Promise<ChannelAuthentication> {
+    if (isChatChannelId(channelId))
+      return chat.startAuth(channelId)
     if (channelId !== 'github' && channelId !== 'gitlab')
       throw new TypeError('channel_unsupported')
     const origin = host !== undefined ? site(channelId, host) : channelId === 'github' ? 'https://github.com' : undefined
@@ -65,11 +69,17 @@ export const devops = defineService({
     return snapshot(task)
   },
   lookup(channelId: string, authenticationId: string): ChannelAuthentication | null {
+    if (isChatChannelId(channelId))
+      return chat.lookupAuth(channelId, authenticationId)
     prune()
     const task = authentications.get(authenticationId)
     return task?.view.channelId === channelId ? snapshot(task) : null
   },
   async cancel(channelId: string): Promise<void> {
+    if (isChatChannelId(channelId)) {
+      await chat.cancelAuth(channelId)
+      return
+    }
     if (channelId !== 'github' && channelId !== 'gitlab')
       throw new TypeError('channel_unsupported')
     const pending = active.get(channelId)
@@ -77,9 +87,11 @@ export const devops = defineService({
       await cancel(pending)
   },
   async cleanup(): Promise<void> {
-    await Promise.all([...active.values()].map(cancel))
+    await Promise.all([...[...active.values()].map(cancel), chat.stop()])
   },
   save(kind: string, patch: ChannelConfiguration): Promise<ChannelView> {
+    if (isChatChannelId(kind))
+      return channel.serialize(() => chat.saveConfig(kind, patch))
     return channel.serialize(() => save(kind, patch)).then(async (view) => {
       const { shell } = await import('@/service/shell')
       await shell.refresh()
@@ -87,6 +99,8 @@ export const devops = defineService({
     })
   },
   removeCredentials(kind: string): Promise<ChannelView> {
+    if (isChatChannelId(kind))
+      return channel.serialize(() => chat.removeCredentials(kind))
     return channel.serialize(() => removeCredentials(kind)).then(async (view) => {
       const { shell } = await import('@/service/shell')
       await shell.refresh()

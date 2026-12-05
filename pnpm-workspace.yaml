@@ -23,8 +23,13 @@ allowBuilds:
   esbuild: true
   playwright: true
   prisma: true
+  protobufjs: false
   simple-git-hooks: true
 catalogs:
+  chat:
+    '@larksuiteoapi/node-sdk': ^1.77.0
+    '@tencent-connect/qqbot-connector': ^1.2.0
+    '@tencent-connect/qqbot-nodejs': ^1.1.0
   cli:
     '@antfu/eslint-config': ^9.1.0
     '@antfu/ni': ^30.2.0
@@ -102,6 +107,7 @@ catalogs:
     vitest: ^4.1.12
   types:
     '@types/node': ^26.1.1
+    '@types/qrcode': ^1.5.6
     '@types/react': 19.3.0
   utils:
     '@reause/core': ^0.1.9
@@ -110,5 +116,6 @@ catalogs:
     dsh-client-hoist: ^0.1.0
     dsh-h3: ^0.2.2
     dsh-taiwind: ^0.3.3
+    qrcode: ^1.5.4
     tinyexec: ^1.3.1
     unstorage: 2.0.0-beta.0

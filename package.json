@@ -100,6 +100,9 @@
   "dependencies": {
     "@deepseek-ai/dsh-http-proxy": "catalog:dsh",
     "@fileshed/kysely-node-sqlite": "catalog:database",
+    "@larksuiteoapi/node-sdk": "catalog:chat",
+    "@tencent-connect/qqbot-connector": "catalog:chat",
+    "@tencent-connect/qqbot-nodejs": "catalog:chat",
     "croner": "catalog:utils",
     "dsh-client-hoist": "catalog:utils",
     "dsh-h3": "catalog:utils",
@@ -107,6 +110,7 @@
     "h3": "catalog:http",
     "kysely": "catalog:database",
     "kysely-model": "catalog:database",
+    "qrcode": "catalog:utils",
     "undici": "catalog:http",
     "unstorage": "catalog:utils"
   },
@@ -156,6 +160,7 @@
     "@rolldown/plugin-babel": "catalog:cli",
     "@tanstack/react-query": "catalog:utils",
     "@types/node": "catalog:types",
+    "@types/qrcode": "catalog:types",
     "@types/react": "catalog:types",
     "@vitejs/plugin-react": "catalog:cli",
     "@vitest/browser-playwright": "catalog:testing",

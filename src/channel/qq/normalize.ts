@@ -1,0 +1,323 @@
+import type { RefEntry, ResolvedQuote } from '@tencent-connect/qqbot-nodejs'
+import type { ChatAttachment, ChatInboundMessage } from '@/channel/chat/types'
+import type { ChatScope } from '@/types/chat'
+
+export interface QqRawAttachmentLike {
+  content_type?: string
+  url?: string
+  filename?: string
+  size?: number
+  [key: string]: unknown
+}
+
+export interface QqMsgElementLike {
+  msg_idx?: string
+  content?: string
+  attachments?: QqRawAttachmentLike[]
+}
+
+export interface QqMentionLike {
+  id?: string
+  user_openid?: string
+  member_openid?: string
+  bot?: boolean
+  is_you?: boolean
+}
+
+export interface QqInboundMessageLike {
+  rawEventType?: string
+  kind?: 'c2c' | 'group' | 'guild' | 'dm' | string
+  senderId?: string
+  senderName?: string
+  senderIsBot?: boolean
+  author?: {
+    id?: string
+    name?: string
+    avatar?: string
+    isBot?: boolean
+  }
+  content?: string
+  messageId?: string
+  timestamp?: string
+  channelId?: string
+  guildId?: string
+  groupOpenid?: string
+  attachments?: QqRawAttachmentLike[]
+  refMsgIdx?: string
+  msgIdx?: string
+  mentions?: QqMentionLike[]
+  msgElements?: QqMsgElementLike[]
+  raw?: unknown
+}
+
+export interface QqNormalizeContext {
+  message: QqInboundMessageLike
+  state?: {
+    quote?: Partial<ResolvedQuote>
+    mention?: {
+      wasMentioned?: boolean
+    }
+    [key: string]: unknown
+  }
+  bot?: {
+    readonly appId?: string
+  }
+}
+
+export interface SyncRefLookup {
+  get: (key: string) => RefEntry | undefined
+}
+
+export interface QqNormalizeOptions {
+  ownMessageIds?: ReadonlySet<string>
+  refStore?: SyncRefLookup
+  botAppId?: string
+}
+
+function nonEmpty(value: unknown): string | undefined {
+  if (typeof value !== 'string')
+    return undefined
+  const trimmed = value.trim()
+  return trimmed || undefined
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    return undefined
+  return value as Record<string, unknown>
+}
+
+function normalizeAttachmentUrl(url: string | undefined): string | undefined {
+  const trimmed = nonEmpty(url)
+  if (!trimmed)
+    return undefined
+  return trimmed.startsWith('//') ? `https:${trimmed}` : trimmed
+}
+
+function isImageMime(contentType: string | undefined): boolean {
+  if (!contentType)
+    return false
+  const lower = contentType.trim().toLowerCase()
+  return lower === 'image' || lower.startsWith('image/')
+}
+
+function stripBotMentions(content: string, botAppId: string | undefined): string {
+  if (!content)
+    return ''
+  let next = content
+  if (botAppId) {
+    const escaped = botAppId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    next = next.replace(new RegExp(`<@!?${escaped}>\\s*`, 'g'), '')
+  }
+  return next.trim()
+}
+
+function hasBotMentionInText(content: string | undefined, botAppId: string | undefined): boolean {
+  if (!content || !botAppId)
+    return false
+  const escaped = botAppId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`<@!?${escaped}>`).test(content)
+}
+
+function formatQuoteBlock(quoteText: string): string {
+  const lines = quoteText
+    .split(/\r?\n/)
+    .map(line => line.trimEnd())
+  while (lines.length > 0 && !lines[0]!.trim())
+    lines.shift()
+  while (lines.length > 0 && !lines.at(-1)!.trim())
+    lines.pop()
+  if (lines.length === 0)
+    return ''
+  return lines.map(line => `> ${line}`).join('\n')
+}
+
+function extractQuoteInfo(
+  mCtx: QqNormalizeContext,
+  rawRecord: Record<string, unknown> | undefined,
+  opts?: QqNormalizeOptions,
+): {
+  quoteText?: string
+  replyToMessageId?: string
+  refKey?: string
+  quotedBotEntry: boolean
+} {
+  const msg = mCtx.message
+  const stateQuote = mCtx.state?.quote
+  const rawRef = asRecord(rawRecord?.message_reference)
+  const explicitRefMessageId = nonEmpty(rawRef?.message_id)
+
+  const rawElements = Array.isArray(msg.msgElements)
+    ? msg.msgElements
+    : (Array.isArray(rawRecord?.msg_elements) ? rawRecord.msg_elements as QqMsgElementLike[] : undefined)
+
+  const refKey = nonEmpty(stateQuote?.refKey)
+    ?? nonEmpty(msg.refMsgIdx)
+    ?? nonEmpty(rawElements?.[0]?.msg_idx)
+
+  const entryFromState = stateQuote?.entry
+  const entryFromStore = !entryFromState && refKey ? opts?.refStore?.get(refKey) : undefined
+  const resolvedEntry = entryFromState ?? entryFromStore
+
+  const replyToMessageId = nonEmpty(resolvedEntry?.messageId)
+    ?? explicitRefMessageId
+    ?? refKey
+
+  let quoteText = nonEmpty(stateQuote?.text)
+    ?? nonEmpty(stateQuote?.rawContent)
+    ?? nonEmpty(resolvedEntry?.content)
+
+  if (!quoteText && refKey && rawElements && rawElements.length > 0)
+    quoteText = nonEmpty(rawElements[0]?.content)
+
+  if (quoteText === '[empty message]')
+    quoteText = undefined
+
+  const quotedBotEntry = Boolean(resolvedEntry && (resolvedEntry as Record<string, unknown>).isBot === true)
+
+  return {
+    ...(quoteText ? { quoteText } : {}),
+    ...(replyToMessageId ? { replyToMessageId } : {}),
+    ...(refKey ? { refKey } : {}),
+    quotedBotEntry,
+  }
+}
+
+function extractImageAttachments(
+  msg: QqInboundMessageLike,
+  rawRecord: Record<string, unknown> | undefined,
+  messageId: string,
+): ChatAttachment[] {
+  const rawList = Array.isArray(msg.attachments)
+    ? msg.attachments
+    : (Array.isArray(rawRecord?.attachments) ? rawRecord.attachments as QqRawAttachmentLike[] : [])
+
+  const attachments: ChatAttachment[] = []
+  for (const item of rawList) {
+    if (!item || !isImageMime(item.content_type))
+      continue
+    const url = normalizeAttachmentUrl(item.url)
+    if (!url)
+      continue
+    const fileName = nonEmpty(item.filename)
+    const mimeType = nonEmpty(item.content_type)
+    attachments.push({
+      kind: 'image',
+      url,
+      messageId,
+      ...(fileName ? { fileName } : {}),
+      ...(mimeType && mimeType.includes('/') ? { mimeType } : {}),
+      ...(typeof item.size === 'number' && Number.isFinite(item.size) && item.size >= 0 ? { size: item.size } : {}),
+    })
+  }
+  return attachments
+}
+
+export function normalizeQqMessage(
+  mCtx: QqNormalizeContext,
+  opts?: QqNormalizeOptions,
+): ChatInboundMessage | null {
+  const msg = mCtx.message
+  const rawRecord = asRecord(msg.raw)
+  const rawAuthor = asRecord(rawRecord?.author)
+
+  const messageId = nonEmpty(msg.messageId) ?? nonEmpty(rawRecord?.id)
+  if (!messageId)
+    return null
+
+  const eventType = nonEmpty(msg.rawEventType)
+  const kind = nonEmpty(msg.kind)?.toLowerCase()
+  const isDirectKind = kind === 'c2c'
+    || kind === 'dm'
+    || eventType === 'C2C_MESSAGE_CREATE'
+    || eventType === 'DIRECT_MESSAGE_CREATE'
+  const scope: ChatScope = isDirectKind ? 'direct' : 'group'
+
+  const memberOpenid = nonEmpty(rawAuthor?.member_openid)
+  const userOpenid = nonEmpty(rawAuthor?.user_openid)
+  const authorId = nonEmpty(rawAuthor?.id) ?? nonEmpty(msg.author?.id) ?? nonEmpty(msg.senderId)
+
+  const senderId = scope === 'direct'
+    ? (userOpenid ?? memberOpenid ?? authorId)
+    : (memberOpenid ?? userOpenid ?? authorId)
+  if (!senderId)
+    return null
+
+  const groupOpenid = nonEmpty(msg.groupOpenid)
+    ?? nonEmpty(rawRecord?.group_openid)
+    ?? nonEmpty(msg.channelId)
+    ?? nonEmpty(rawRecord?.channel_id)
+    ?? nonEmpty(msg.guildId)
+    ?? nonEmpty(rawRecord?.guild_id)
+
+  if (scope === 'group' && !groupOpenid)
+    return null
+
+  const chatId = scope === 'group' ? groupOpenid! : senderId
+  const senderName = nonEmpty(msg.author?.name)
+    ?? nonEmpty(msg.senderName)
+    ?? nonEmpty(rawAuthor?.username)
+    ?? nonEmpty(rawAuthor?.nickname)
+    ?? senderId
+
+  const isBot = Boolean(msg.author?.isBot ?? msg.senderIsBot ?? rawAuthor?.bot)
+  const botAppId = nonEmpty(opts?.botAppId) ?? nonEmpty(mCtx.bot?.appId)
+
+  const quote = extractQuoteInfo(mCtx, rawRecord, opts)
+  const ownIds = opts?.ownMessageIds
+  const quotedOwnMessage = Boolean(
+    quote.quotedBotEntry
+    || (ownIds && quote.replyToMessageId && ownIds.has(quote.replyToMessageId))
+    || (ownIds && quote.refKey && ownIds.has(quote.refKey)),
+  )
+
+  const mentions = Array.isArray(msg.mentions)
+    ? msg.mentions
+    : (Array.isArray(rawRecord?.mentions) ? rawRecord.mentions as QqMentionLike[] : [])
+
+  const mentionedInArray = mentions.some((m) => {
+    if (!m)
+      return false
+    if (m.is_you === true)
+      return true
+    if (botAppId)
+      return m.id === botAppId || m.user_openid === botAppId || m.member_openid === botAppId
+    return m.bot === true
+  })
+
+  const rawTextContent = typeof rawRecord?.content === 'string' ? rawRecord.content : undefined
+  const mentionedBot = scope === 'direct'
+    || eventType === 'GROUP_AT_MESSAGE_CREATE'
+    || eventType === 'AT_MESSAGE_CREATE'
+    || mCtx.state?.mention?.wasMentioned === true
+    || mentionedInArray
+    || hasBotMentionInText(msg.content, botAppId)
+    || hasBotMentionInText(rawTextContent, botAppId)
+    || quotedOwnMessage
+
+  const cleanedText = stripBotMentions(msg.content ?? rawTextContent ?? '', botAppId)
+  const quoteBlock = quote.quoteText ? formatQuoteBlock(quote.quoteText) : ''
+  const text = quoteBlock && cleanedText
+    ? `${quoteBlock}\n${cleanedText}`
+    : (cleanedText || quoteBlock)
+
+  const attachments = extractImageAttachments(msg, rawRecord, messageId)
+  const refId = scope === 'direct' ? `c2c:${senderId}` : `group:${groupOpenid!}`
+  const createdAt = nonEmpty(msg.timestamp) ?? nonEmpty(rawRecord?.timestamp) ?? new Date().toISOString()
+
+  return {
+    messageId,
+    scope,
+    chatId,
+    senderId,
+    senderName,
+    isBot,
+    mentionedBot,
+    text,
+    ...(attachments.length > 0 ? { attachments } : {}),
+    ...(quote.replyToMessageId ? { replyToMessageId: quote.replyToMessageId } : {}),
+    refId,
+    createdAt,
+    ...(rawRecord ? { raw: rawRecord } : {}),
+  }
+}

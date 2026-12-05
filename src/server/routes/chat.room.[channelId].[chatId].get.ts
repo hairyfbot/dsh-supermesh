@@ -1,0 +1,35 @@
+import type { ChatRoomDetailResult } from '@/service/chat.types'
+import type { ChatMessageStatus } from '@/types/chat'
+import { defineHandler, getQuery, getRouterParam, HTTPError } from 'h3'
+import { isChatChannelId } from '@/channel/chat'
+import { chat } from '@/service/chat'
+
+const MESSAGE_STATUSES = new Set<string>(['all', 'buffered', 'dismissed', 'notified', 'direct', 'bot', 'archived'])
+
+export default defineHandler(async (event): Promise<ChatRoomDetailResult> => {
+  const channelId = getRouterParam(event, 'channelId')?.trim() ?? ''
+  const rawChatId = getRouterParam(event, 'chatId') ?? ''
+  let chatId: string
+  try {
+    chatId = decodeURIComponent(rawChatId).trim()
+  }
+  catch {
+    chatId = rawChatId.trim()
+  }
+  if (!isChatChannelId(channelId))
+    throw new HTTPError({ status: 400, message: 'channel_unsupported' })
+  if (!chatId)
+    throw new HTTPError({ status: 400, message: 'invalid_chat_id' })
+
+  const query = getQuery<{ query?: string, status?: string, includeDismissed?: string }>(event)
+  const status = query.status && MESSAGE_STATUSES.has(query.status)
+    ? query.status as 'all' | ChatMessageStatus
+    : 'all'
+  const includeDismissed = query.includeDismissed !== 'false'
+
+  return chat.getRoomDetail(channelId, chatId, {
+    ...(query.query ? { query: query.query } : {}),
+    status,
+    includeDismissed,
+  })
+})

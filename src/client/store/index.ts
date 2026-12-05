@@ -2,12 +2,14 @@ import type { TicketFilters } from '@/client/pages/ticket/model'
 import type { Filters } from '@/client/pages/trigger/model'
 import type { RuntimeSettings, Section } from '@/client/store/setting'
 import type { OverviewChannelKind, OverviewView } from '@/client/types'
+import type { ChatChannelId } from '@/types/chat'
 import { defineStore } from '@deepseek-ai/dsh-client-store'
 import { AGENT_GRAPH } from '@/client/config/constants'
 import { GROUPS, validSettings } from '@/client/store/setting'
 
-export type TabKind = 'overview' | 'ticket' | 'trigger' | 'channel' | 'setting'
+export type TabKind = 'overview' | 'ticket' | 'trigger' | 'chat' | 'channel' | 'setting'
 export type Page = TabKind | 'channel/detail' | 'ticket/detail' | 'trigger/detail'
+export type ChatDetailSubTab = 'messages' | 'observer' | 'rules'
 
 export const store = defineStore({
   init: () => {
@@ -15,6 +17,13 @@ export const store = defineStore({
     return ({
       navigation: { page: 'overview' as Page, ticketId: null as string | null, returnTo: 'overview' as 'overview' | 'ticket' | 'trigger' | 'trigger/detail' },
       channel: { selected: null as OverviewChannelKind | null },
+      chat: {
+        selected: null as { channelId: ChatChannelId, chatId: string } | null,
+        channelFilter: 'all' as 'all' | ChatChannelId,
+        scopeFilter: 'group' as 'group' | 'all',
+        query: '',
+        subTab: 'messages' as ChatDetailSubTab,
+      },
       overview: { view: 'recent' as OverviewView },
       setting: { section: 'general' as Section, saved, draft: { ...saved }, notice: null as 'saved' | 'reset' | null, invalid: false },
       ticket: { openFilter: null as 'channel' | 'projectId' | 'status' | null, filters: { query: '', channel: 'all', projectId: 'all', status: 'all', hasPrOnly: false } as TicketFilters },
@@ -138,6 +147,15 @@ export const store = defineStore({
     },
     selectAgent: (draft, id: string | null) => {
       draft.graph.selectedId = id
+    },
+    selectChatRoom: (draft, room: { channelId: ChatChannelId, chatId: string } | null) => {
+      draft.chat.selected = room
+    },
+    setChatFilters: (draft, patch: Partial<{ channelFilter: 'all' | ChatChannelId, scopeFilter: 'group' | 'all', query: string }>) => {
+      Object.assign(draft.chat, patch)
+    },
+    setChatSubTab: (draft, subTab: ChatDetailSubTab) => {
+      draft.chat.subTab = subTab
     },
   },
 })

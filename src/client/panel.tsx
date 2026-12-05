@@ -13,6 +13,7 @@ import { useActions, useStore } from '@/client/hooks/use-store'
 import { useTranslation } from '@/client/hooks/use-translation'
 import { ChannelDetail } from '@/client/pages/channel/detail/page'
 import { Channel } from '@/client/pages/channel/page'
+import { Chat } from '@/client/pages/chat/page'
 import { Overview } from '@/client/pages/overview/page'
 import { Setting } from '@/client/pages/setting/page'
 import { TicketDetail } from '@/client/pages/ticket/detail/page'
@@ -24,6 +25,7 @@ const TABS = [
   { kind: 'overview', label: 'tabOverview' },
   { kind: 'ticket', label: 'tabTickets' },
   { kind: 'trigger', label: 'tabTriggers' },
+  { kind: 'chat', label: 'tabChats' },
   { kind: 'channel', label: 'tabChannels' },
   { kind: 'setting', label: 'tabSettings' },
 ] as const
@@ -79,6 +81,7 @@ export function Panel(): ReactNode {
             <Case cond="ticket/detail"><TicketDetail key={selectedTicketId ?? 'none'} /></Case>
             <Case cond="trigger"><Trigger /></Case>
             <Case cond="trigger/detail"><TriggerDetail /></Case>
+            <Case cond="chat"><Chat /></Case>
             <Case cond="channel"><Channel /></Case>
             <Case cond="channel/detail"><ChannelDetail /></Case>
             <Case cond="setting"><Setting /></Case>

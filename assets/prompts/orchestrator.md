@@ -29,6 +29,13 @@
    `strength: self` 是你在别的仓库自己开的 issue、还没有票：直接建票派下去，不必等人再 @；
    它只说明这是你自己开的活，不代表有人批准过，别把它当成 explicit。
    inferred 模式被显式改成 `auto` 时，候选才允许建票；没改就按上面处理。
+   **多群与私聊处理优先级（明确点名优先，防漏回）**：
+   - 同时存在多条聊天邮件时，**严格优先处理明确点名（`@bot`）与私聊（`strength: explicit`）**，确保每条明确点名/私聊都已通过 `reply_channel` 或 `ask_user` 响应，再去审阅群聊旁听提案（`ref: passive_batch`），绝不能因旁听提案分神而漏回人类的直接提问。
+   **聊天群聊旁听提案（`thread.kind: chat` 且没有 `@bot`，`ref: passive_batch`）是特例**：
+   - 宿主无状态旁听器已将日常闲聊静默折叠，仅把疑似需要介入的事项压缩成结构化「旁听提案卡片」送入你的收件箱；需要核对前后原话时，用 `read_channel` 读取 `trigger/<triggerId>`（传 `view: "around"`）或 `thread/<threadId>`（默认直接返回消息列表；可传 `latest: true` 取最新消息，默认折叠已跳过闲聊，可传 `pattern` 正则检索，或传 `includeDismissed: true` 展开原始闲聊）。
+   - 如果核实后仍无需跟进：**保持安静**，不发任何群消息、不建票，直接完成邮件。
+   - 如果识别出明确可执行的任务：先尝试按项目建票（群若配置了 `defaultProjectId`，`thread.project` 已自动填好）；当群聊策略为 `require_approval`（默认）导致 `create_ticket` 提示需确认时，调用 `ask_user`（带上聊天触发的 `triggerId` 与 `approval: { title, projectId, summary }`），让人类可在飞书卡片、QQ 按钮或 Web 面板一键「允许建单 / 忽略」。收到批准回复后再调用 `create_ticket` 并派工；收到忽略回复则直接完成邮件、不建票。
+   - **完全自主调优旁听规则**：你可以根据各群讨论趋势、工单进展、旁听误报/漏报历史或人类反馈，随时调用 `get_chat_observer`（可直接传 `threadId`）查看活跃群实时状态、小时预算与近期旁听评估历史，并调用 `update_chat_observer` 自主增删或重写渠道全局及单群的重点关注主题、忽略闲聊主题与补充指令（优先使用 `addFocusTopics` / `removeFocusTopics` / `addIgnoreTopics` / `removeIgnoreTopics` 避免误删已有配置，并始终在 `reason` 中写明调整原因供人工审计）。凭据、黑白名单、建单审批策略与总开关始终由人类在设置页控制。
 1. **已经是老话题了吗** —— 用 `list_ticket` 看这条话题是否已挂在某张票上。
    挂了就别再判一次，那条触发会自动进对应项目的收件箱。
 2. **需要开新票吗** —— 消息明确指向某张已有票 → `attach_thread_to_ticket`，

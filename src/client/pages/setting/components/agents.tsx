@@ -1,9 +1,9 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, SVGProps } from 'react'
 import type { PatchApiSupermeshAgentModelBody } from '@/client/apis/index.type'
 import type { DshSupermeshKey } from '@/client/locale'
 import type { ModelSelectionValue } from '@/client/pages/setting/components/model-select'
 import type { AgentSettingsDraft, RoleName } from '@/client/pages/setting/model'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import {
@@ -20,6 +20,15 @@ import { ModelSelect } from '@/client/pages/setting/components/model-select'
 import { PresetSelect } from '@/client/pages/setting/components/preset-select'
 import { copyAgentSettings, sameAgentSettings, sameRoleModel } from '@/client/pages/setting/model'
 
+function ObserverIcon(props: SVGProps<SVGSVGElement>): ReactNode {
+  return (
+    <svg width={16} height={16} xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>
+      <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  )
+}
+
 const ROLES: readonly {
   role: RoleName
   label: DshSupermeshKey
@@ -30,6 +39,7 @@ const ROLES: readonly {
   { role: 'project', label: 'settingAgentsProject', description: 'settingAgentsProjectDesc', icon: Layers2Icon },
   { role: 'supervisor', label: 'settingAgentsSupervisor', description: 'settingAgentsSupervisorDesc', icon: UsersRoundIcon },
   { role: 'worker', label: 'settingAgentsWorker', description: 'settingAgentsWorkerDesc', icon: AgentIcon },
+  { role: 'observer', label: 'settingAgentsObserver', description: 'settingAgentsObserverDesc', icon: ObserverIcon },
 ]
 
 export function Agents({ onNotice }: { onNotice: () => void }): ReactNode {
@@ -59,7 +69,7 @@ export function Agents({ onNotice }: { onNotice: () => void }): ReactNode {
   const pending = saveModel.isPending || savePreset.isPending
   const dirty = draft !== null && baseline !== null && !sameAgentSettings(draft, baseline)
 
-  const change = (role: RoleName, selection: ModelSelectionValue): void => {
+  const change = (role: RoleName, selection: ModelSelectionValue | null): void => {
     setDraft(current => current && { ...current, models: { ...current.models, [role]: selection } })
     setFailed(null)
   }
@@ -78,13 +88,18 @@ export function Agents({ onNotice }: { onNotice: () => void }): ReactNode {
       return
     setFailed(null)
     setPresetFailed(false)
+    let currentRole: RoleName = 'main'
     try {
-      for (const role of ['main', 'project', 'supervisor', 'worker'] as const) {
+      for (const role of ['main', 'project', 'supervisor', 'worker', 'observer'] as const) {
+        currentRole = role
         if (sameRoleModel(draft.models[role], baseline.models[role]))
           continue
         const model = draft.models[role]
-        if (!model)
+        if (!model) {
+          if (role === 'observer')
+            await saveModel.mutateAsync({ role: 'observer', provider: '', model: '' })
           continue
+        }
         await saveModel.mutateAsync({
           role,
           provider: model.provider,
@@ -99,7 +114,9 @@ export function Agents({ onNotice }: { onNotice: () => void }): ReactNode {
       onNotice()
     }
     catch {
-      setFailed('main')
+      if (draft.workerPreset !== baseline.workerPreset)
+        setPresetFailed(true)
+      setFailed(currentRole)
     }
   }
 
@@ -134,47 +151,66 @@ export function Agents({ onNotice }: { onNotice: () => void }): ReactNode {
           </p>
         )}
       </header>
-      {ROLES.map(({ role, label, description, icon: Icon }) => (
-        <div key={role} className="flex flex-wrap items-center justify-between gap-3 border-t border-(--dsw-alias-border-l3) px-5 py-4">
-          <div className="flex min-w-0 items-start gap-2.5">
-            <span className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-(--dsw-alias-card-fill) text-(--dsw-alias-label-secondary)">
-              <Icon width={14} height={14} />
-            </span>
-            <div className="min-w-0">
-              <h4 className="m-0 text-[13px] leading-5 font-medium text-(--dsw-alias-label-primary)">{t(label)}</h4>
-              <p className="m-0 mt-0.5 text-xs leading-5 text-(--dsw-alias-label-secondary)">{t(description)}</p>
-              {failed === role && <p role="alert" className="m-0 mt-1 text-xs text-(--dsw-alias-state-error-primary)">{t('settingAgentsFailed')}</p>}
-              {role === 'worker' && presetFailed && <p role="alert" className="m-0 mt-1 text-xs text-(--dsw-alias-state-error-primary)">{t('settingWorkerPresetFailed')}</p>}
+      {ROLES.map(({ role, label, description, icon: Icon }) => {
+        const entry = draft.models[role]
+        return (
+          <div key={role} className="flex flex-wrap items-center justify-between gap-3 border-t border-(--dsw-alias-border-l3) px-5 py-4">
+            <div className="flex min-w-56 flex-1 items-start gap-2.5">
+              <span className="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-(--dsw-alias-card-fill) text-(--dsw-alias-label-secondary)">
+                <Icon width={14} height={14} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h4 className="m-0 text-[13px] leading-5 font-medium text-(--dsw-alias-label-primary)">{t(label)}</h4>
+                  {role === 'observer' && entry === null && (
+                    <Tag tone="quiet">{t('settingAgentsObserverInherited')}</Tag>
+                  )}
+                </div>
+                <p className="m-0 mt-0.5 text-xs leading-5 text-(--dsw-alias-label-secondary)">{t(description)}</p>
+                {failed === role && <p role="alert" className="m-0 mt-1 text-xs text-(--dsw-alias-state-error-primary)">{t('settingAgentsFailed')}</p>}
+                {role === 'worker' && presetFailed && <p role="alert" className="m-0 mt-1 text-xs text-(--dsw-alias-state-error-primary)">{t('settingWorkerPresetFailed')}</p>}
+              </div>
             </div>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {role === 'worker' && (
-              <PresetSelect
-                catalog={presets.data}
-                value={draft.workerPreset}
-                pending={pending}
-                onSelect={(preset) => {
-                  changePreset(preset)
-                  return Promise.resolve()
+            <div className="flex shrink-0 items-center gap-2">
+              {role === 'worker' && (
+                <PresetSelect
+                  catalog={presets.data}
+                  value={draft.workerPreset}
+                  pending={pending}
+                  onSelect={(preset) => {
+                    changePreset(preset)
+                    return Promise.resolve()
+                  }}
+                />
+              )}
+              {role === 'observer' && entry !== null && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={pending}
+                  onClick={() => change('observer', null)}
+                >
+                  {t('settingAgentsObserverReset')}
+                </Button>
+              )}
+              <ModelSelect
+                catalog={catalogue}
+                value={entry}
+                pending={null}
+                disabled={pending}
+                loading={catalog.isFetching}
+                error={catalog.error?.message ?? null}
+                onReload={() => { void catalog.refetch() }}
+                onSelect={(selection) => {
+                  change(role, selection)
+                  return Promise.resolve(true)
                 }}
               />
-            )}
-            <ModelSelect
-              catalog={catalogue}
-              value={draft.models[role]}
-              pending={null}
-              disabled={pending}
-              loading={catalog.isFetching}
-              error={catalog.error?.message ?? null}
-              onReload={() => { void catalog.refetch() }}
-              onSelect={(selection) => {
-                change(role, selection)
-                return Promise.resolve(true)
-              }}
-            />
+            </div>
           </div>
-        </div>
-      ))}
+        )
+      })}
       <footer className="flex items-center justify-end gap-2 border-t border-(--dsw-alias-border-l3) bg-(--dsw-alias-card-fill) px-5 py-3">
         <Button type="button" size="sm" variant="ghost" disabled={pending || !dirty} onClick={discard}>{t('settingDiscard')}</Button>
         <Button type="submit" size="sm" variant="primary" disabled={pending || !dirty}>{t(pending ? 'channelSaving' : 'settingSave')}</Button>

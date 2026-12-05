@@ -79,7 +79,7 @@ export function TriggerDetail(): ReactNode {
   }
   const { latest, events } = topic
   const href = sourceHref(latest.channel, latest.thread.url)
-  const channel = latest.channel === 'feishu' ? t('triggerFeishu') : latest.channel === 'github' ? 'GitHub' : 'GitLab'
+  const channel = latest.channel === 'feishu' ? t('triggerFeishu') : latest.channel === 'qq' ? t('triggerQq') : latest.channel === 'github' ? 'GitHub' : 'GitLab'
   const tickets = [...new Set(events.flatMap(event => [...event.tickets]))]
   return (
     <section className="@container flex min-w-0 flex-col gap-5 pb-10" aria-label={t('triggerTopicDetail')}>

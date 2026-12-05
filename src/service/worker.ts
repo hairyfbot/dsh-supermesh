@@ -222,7 +222,7 @@ export const worker = defineService({
         const threads = await db.ticketThread.listByTicket(ticket.id)
         const sources = await Promise.all(threads.map(async (thread) => {
           const latest = await db.trigger.findLatestByThread(thread.threadId)
-          return latest ? `${thread.threadId}（trigger ${latest.id}）` : thread.threadId
+          return latest ? `thread/${thread.threadId}（最新触发 trigger/${latest.id}）` : `thread/${thread.threadId}`
         }))
         // 完整派工指令只在会话里还没有派工记录时发一次。重派（create_worker / retry_ticket /
         // 渠道新事实 / 重启恢复）复用同一个会话，Worker 已经读过票号、标题、执行配置和来源，

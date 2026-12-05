@@ -14,6 +14,10 @@ import channelAuthenticationPost from '@/server/routes/channel.[id].authenticati
 import channelConfigurationPut from '@/server/routes/channel.[id].configuration.put'
 import channelCredentialDelete from '@/server/routes/channel.[id].credential.delete'
 import channelGet from '@/server/routes/channel.get'
+import chatObserverCriteriaPatch from '@/server/routes/chat.observer.criteria.patch'
+import chatRoomDetailGet from '@/server/routes/chat.room.[channelId].[chatId].get'
+import chatRoomObservePost from '@/server/routes/chat.room.[channelId].[chatId].observe.post'
+import chatRoomGet from '@/server/routes/chat.room.get'
 import deliveryGet from '@/server/routes/delivery.get'
 import edgeGet from '@/server/routes/edge.get'
 import groupGet from '@/server/routes/group.get'
@@ -102,6 +106,11 @@ export const server = defineWebServer<ServerOptions>((app) => {
   app.delete('/api/supermesh/channel/:id/credential', channelCredentialDelete)
   app.post('/api/supermesh/channel/:id/authentication', channelAuthenticationPost)
   app.get('/api/supermesh/channel/:id/authentication/:authenticationId', channelAuthenticationGet)
+
+  app.get('/api/supermesh/chat/room', chatRoomGet)
+  app.get('/api/supermesh/chat/room/:channelId/:chatId', chatRoomDetailGet)
+  app.post('/api/supermesh/chat/room/:channelId/:chatId/observe', chatRoomObservePost)
+  app.patch('/api/supermesh/chat/observer/criteria', chatObserverCriteriaPatch)
 
   app.get('/api/supermesh/setting', settingGet)
   app.patch('/api/supermesh/setting', settingPatch)

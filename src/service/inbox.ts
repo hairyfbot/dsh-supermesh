@@ -4,7 +4,7 @@ import type { InboxScope } from '@/database/models/inbox'
 import type { DB, ThreadKind, ThreadTriage } from '@/database/types'
 import type { TriggerStrength } from '@/types/admission'
 import type {} from '@/types/mailbox'
-import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { boundContextSummary, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { db } from '@/database'
 import { singlet } from '@/runtime/singlet'
 import { triggerStrength } from '@/service/admission'
@@ -14,7 +14,22 @@ import { repositoryOf } from '@/utils/repository'
 import { defineService } from '@/utils/service'
 
 type Message = Selectable<DB['inbox']>
+const MAX_TRACKED_EXPLICIT_TRIGGERS = 256
+const MAX_HIGHLIGHTED_PASSIVE_PROPOSALS = 3
+const remindedExplicitChatTriggers = new Set<string>()
 let stopped = false
+
+function rememberBounded(set: Set<string>, id: string): void {
+  if (!id || set.has(id))
+    return
+  while (set.size >= MAX_TRACKED_EXPLICIT_TRIGGERS) {
+    const oldest = set.values().next().value
+    if (oldest === undefined)
+      break
+    set.delete(oldest)
+  }
+  set.add(id)
+}
 
 export const inbox = defineService({
   notify: singlet(
@@ -29,12 +44,113 @@ export const inbox = defineService({
       if (!revision)
         return
       const { events } = await session.history(agent.session.id)
-      if ([...agent.inbox.nextTurn, ...agent.inbox.nextStep].some(message => message.source.kind === 'supermesh-mailbox' && message.source.revision === revision))
+      const queuedMessages = [...agent.inbox.nextTurn, ...agent.inbox.nextStep]
+      const hasNoticeRevision = (targetRevision: string): boolean => {
+        if (queuedMessages.some(message => message.source.kind === 'supermesh-mailbox' && message.source.revision === targetRevision))
+          return true
+        return events.some(event =>
+          (event.type === 'user/message' ? [event.data] : event.type === 'agent/inbox/spliced' ? event.data.inserted : [])
+            .some(message => message.source.kind === 'supermesh-mailbox' && message.source.revision === targetRevision),
+        )
+      }
+
+      if (hasNoticeRevision(revision)) {
+        if (mailbox.role !== 'main' || queuedMessages.some(message => message.source.kind === 'supermesh-mailbox'))
+          return
+
+        const candidates = mailbox.messages.filter(msg =>
+          msg.status === 'pending'
+          && msg.kind === 'trigger'
+          && msg.thread?.kind === 'chat'
+          && Boolean(msg.trigger?.mentioned)
+          && Boolean(msg.triggerId)
+          && !remindedExplicitChatTriggers.has(msg.triggerId!),
+        )
+        if (candidates.length === 0)
+          return
+
+        const recentRows = await db.inbox.listRecent(200)
+        const unanswered = candidates.filter((msg) => {
+          const answered = recentRows.some(row =>
+            row.type === 'user'
+            && (row.kind === 'notice' || row.kind === 'ask')
+            && (
+              row.triggerId === msg.triggerId
+              || (msg.threadId !== null && row.threadId === msg.threadId && row.createdAt >= msg.createdAt)
+            ),
+          )
+          if (answered)
+            rememberBounded(remindedExplicitChatTriggers, msg.triggerId!)
+          return !answered
+        })
+        if (unanswered.length === 0)
+          return
+
+        const reminderRevision = `unanswered:${unanswered.map(item => item.triggerId!).sort().join('|')}`
+        for (const item of unanswered)
+          rememberBounded(remindedExplicitChatTriggers, item.triggerId!)
+        if (hasNoticeRevision(reminderRevision))
+          return
+
+        const summary = boundContextSummary(`提醒：${unanswered.length} 条点名/私聊消息尚未回复，请优先响应并完成邮件。`)
+        const lines = [
+          '提醒：以下明确点名/私聊消息仍处于待处理状态且尚未排队回复或提问（reply_channel / ask_user）：',
+          ...unanswered.map(item => `- [${item.thread?.title ?? item.threadId}] triggerId=${item.triggerId} threadId=${item.threadId}`),
+          '请优先回复或询问对应会话，处理完成后调用 inbox_kill 收尾。',
+        ]
+        const reminderMessage = createUserMessage({
+          content: [{ type: 'text', text: lines.join('\n') }],
+          source: { kind: 'supermesh-mailbox', form: 'notice', summary, revision: reminderRevision },
+        })
+        if (stopped || !(await session.resolve(agent.session.id)))
+          return
+        agent.followup(reminderMessage)
         return
-      if (events.some(event => (event.type === 'user/message' ? [event.data] : event.type === 'agent/inbox/spliced' ? event.data.inserted : []).some(message => message.source.kind === 'supermesh-mailbox' && message.source.revision === revision)))
-        return
-      const text = `你有${mailbox.pendingCount}个未处理邮件。用 read_mailbox 读取邮件和项目上下文，处理完成后显式完成邮件。`
-      const message = createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'supermesh-mailbox', form: 'notice', summary: text, revision } })
+      }
+
+      const headline = `你有${mailbox.pendingCount}个未处理邮件。用 read_mailbox 读取邮件和项目上下文，处理完成后显式完成邮件。`
+      const textParts: string[] = [headline]
+
+      if (mailbox.role === 'main') {
+        const explicitChat = mailbox.messages.filter(msg =>
+          msg.status === 'pending'
+          && msg.kind === 'trigger'
+          && msg.thread?.kind === 'chat'
+          && Boolean(msg.trigger?.mentioned)
+          && Boolean(msg.triggerId),
+        )
+        const passiveChat = mailbox.messages.filter(msg =>
+          msg.status === 'pending'
+          && msg.kind === 'trigger'
+          && msg.thread?.kind === 'chat'
+          && !msg.trigger?.mentioned
+          && Boolean(msg.triggerId),
+        )
+
+        if (explicitChat.length > 0) {
+          textParts.push(
+            `优先待回点名/私聊（共 ${explicitChat.length} 条）：`,
+            ...explicitChat.map(item => `- [${item.thread?.title ?? item.threadId}] triggerId=${item.triggerId} threadId=${item.threadId}`),
+          )
+        }
+
+        if (passiveChat.length > 0) {
+          const highlighted = passiveChat.slice(0, MAX_HIGHLIGHTED_PASSIVE_PROPOSALS)
+          const overflowHint = passiveChat.length > highlighted.length
+            ? `，仅列出前 ${highlighted.length} 条`
+            : ''
+          textParts.push(
+            `待审群聊旁听提案（共 ${passiveChat.length} 条${overflowHint}）：`,
+            ...highlighted.map(item => `- [${item.thread?.title ?? item.threadId}] triggerId=${item.triggerId} threadId=${item.threadId}`),
+          )
+        }
+      }
+
+      const text = textParts.join('\n')
+      const message = createUserMessage({
+        content: [{ type: 'text', text }],
+        source: { kind: 'supermesh-mailbox', form: 'notice', summary: boundContextSummary(headline), revision },
+      })
       if (stopped || !(await session.resolve(agent.session.id)))
         return
       agent.followup(message)
@@ -49,10 +165,14 @@ export const inbox = defineService({
       return null
     const rows = await db.inbox.listScoped(scope)
     const triggers = new Map<string, { kind: string, actorName: string | null, human: boolean, mentioned: boolean, strength: TriggerStrength }>()
+    const passiveTriggerIds = new Set<string>()
     for (const triggerId of new Set(rows.map(message => message.triggerId).filter(Boolean) as string[])) {
       const trigger = await db.trigger.findById(triggerId)
-      if (trigger)
+      if (trigger) {
         triggers.set(triggerId, { kind: trigger.kind, actorName: trigger.actorName, human: Boolean(trigger.human), mentioned: Boolean(trigger.mentioned), strength: await triggerStrength(trigger) })
+        if (trigger.ref === 'passive_batch')
+          passiveTriggerIds.add(triggerId)
+      }
     }
     // 话题归属和仓库名是服务端事实：主编排据此决定归哪个项目，不必拿显示名或远程地址猜。
     const threads = new Map<string, { id: string, kind: ThreadKind, refId: string, title: string, url: string | null, triage: ThreadTriage, projectId: string | null, repository: string | null, project: { id: string, name: string, enabled: boolean } | null }>()
@@ -63,7 +183,10 @@ export const inbox = defineService({
       const owner = thread.projectId ? await db.project.findById(thread.projectId) : undefined
       threads.set(thread.id, { id: thread.id, kind: thread.kind, refId: thread.refId, title: thread.title, url: thread.url, triage: thread.triage, projectId: thread.projectId, repository: thread.channelId === 'github' || thread.channelId === 'gitlab' ? repositoryOf(thread.url) : null, project: owner ? { id: owner.id, name: owner.name, enabled: Boolean(owner.enabled) } : null })
     }
-    const messages = rows.map(message => ({ ...message, ...(message.triggerId && triggers.has(message.triggerId) ? { trigger: triggers.get(message.triggerId)! } : {}), ...(message.threadId && threads.has(message.threadId) ? { thread: threads.get(message.threadId)! } : {}) }))
+    const enriched = rows.map(message => ({ ...message, ...(message.triggerId && triggers.has(message.triggerId) ? { trigger: triggers.get(message.triggerId)! } : {}), ...(message.threadId && threads.has(message.threadId) ? { thread: threads.get(message.threadId)! } : {}) }))
+    const messages = scope.type === 'main'
+      ? [...enriched].sort((a, b) => mainMessagePriority(a, passiveTriggerIds) - mainMessagePriority(b, passiveTriggerIds) || a.createdAt.localeCompare(b.createdAt) || a.seq - b.seq)
+      : enriched
     const projects = (await db.project.listAll()).filter(project => project.enabled && (identity.role === 'main' || project.id === identity.projectId)).map(({ id, name, directory, remoteUrl }) => ({ id, name, directory, remoteUrl, repository: repositoryOf(remoteUrl) }))
     return { sessionId: id, role: scope.type, projects, pendingCount: messages.length, messages }
   },
@@ -212,6 +335,24 @@ async function recipient(message: Message): Promise<string> {
   if (message.type === 'supervisor' && message.supervisorId)
     return session.create('supervisor', { supervisorId: message.supervisorId })
   throw new Error('invalid_inbox_recipient')
+}
+
+function mainMessagePriority(
+  message: Message & { trigger?: { mentioned: boolean, strength: TriggerStrength } },
+  passiveTriggerIds: ReadonlySet<string>,
+): number {
+  const isPassive = Boolean(message.triggerId && passiveTriggerIds.has(message.triggerId))
+  if (!isPassive) {
+    if (
+      message.id.startsWith('supermesh:answer:')
+      || message.kind === 'ask'
+      || (message.kind === 'trigger' && (message.trigger?.strength === 'explicit' || message.trigger?.mentioned === true))
+    ) {
+      return 0
+    }
+    return 1
+  }
+  return message.message.includes('· 紧急 ·') ? 2 : 3
 }
 
 function scopeOf(identity: NonNullable<Awaited<ReturnType<typeof session.resolve>>>): InboxScope | null {

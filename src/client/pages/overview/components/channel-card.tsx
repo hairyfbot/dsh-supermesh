@@ -19,7 +19,7 @@ export function ChannelCard({ onMore }: { onMore: () => void }): ReactNode {
         : isLoading
           ? <p role="status" className="mt-auto text-xs leading-5 text-(--dsw-alias-label-tertiary)">加载中…</p>
           : items.length
-            ? <div className="mt-auto grid min-h-[83px] grid-cols-3 gap-2.5">{items.slice(0, 3).map(channel => <ChannelTile key={channel.name} channel={channel} />)}</div>
+            ? <div className="mt-auto grid min-h-[83px] grid-cols-4 gap-2">{items.slice(0, 4).map(channel => <ChannelTile key={channel.kind} channel={channel} />)}</div>
             : <Empty title={t('overviewChannelsEmpty')} description={t('overviewChannelsEmptyDescription')} icon={<ChannelsIcon width={24} height={24} />} />}
       <p className="mt-auto pt-3 text-xs leading-5 text-(--dsw-alias-label-tertiary)">{t('overviewOtherChannel')}</p>
     </SummaryCard>

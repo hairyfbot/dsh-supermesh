@@ -4,7 +4,7 @@ import { storage } from '@/storage'
 import { defineService } from '@/utils/service'
 
 const defaults: Settings = {
-  models: { main: null, project: null, supervisor: null, worker: null },
+  models: { main: null, project: null, supervisor: null, worker: null, observer: null },
   workerPreset: null,
   administrators: [],
   inferred: 'observe',
@@ -26,8 +26,8 @@ const limits = {
   deliveryRetryCeilingSeconds: [2, 3600],
   collectIntervalSeconds: [60, 3600],
 } as const
-const roles = ['main', 'project', 'supervisor', 'worker'] as const
-const legacyRoles = ['main', 'manager', 'project', 'supervisor', 'worker'] as const
+const roles = ['main', 'project', 'supervisor', 'worker', 'observer'] as const
+const legacyRoles = ['main', 'manager', 'project', 'supervisor', 'worker', 'observer'] as const
 let writing: Promise<void> = Promise.resolve()
 
 export const setting = defineService({
@@ -97,7 +97,7 @@ function validModels(value: unknown, allowLegacy = false): value is RoleModels {
     return false
   const entries = Object.entries(value)
   const accepted: readonly string[] = allowLegacy ? legacyRoles : roles
-  return entries.length > 0 && entries.every(([role, model]) => accepted.includes(role) && validModel(model))
+  return (allowLegacy || entries.length > 0) && entries.every(([role, model]) => accepted.includes(role) && validModel(model))
 }
 
 function validModel(value: unknown): value is RoleModel | null {

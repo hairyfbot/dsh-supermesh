@@ -9,6 +9,8 @@ export interface ChannelAuthentication {
   output: string
   verificationUri?: string
   userCode?: string
+  qrCodeDataUrl?: string
+  qrUrl?: string
   error?: string
   account?: { login: string }
 }

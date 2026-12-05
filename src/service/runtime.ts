@@ -4,6 +4,7 @@ import { gitlab } from '@/channel/gitlab/channel'
 import { db } from '@/database'
 import { scheduler } from '@/runtime/scheduler'
 import { archive } from '@/service/archive'
+import { chat } from '@/service/chat'
 import { devops } from '@/service/devops'
 import { forge } from '@/service/forge'
 import { inbox } from '@/service/inbox'
@@ -86,6 +87,7 @@ async function activate(): Promise<() => Promise<void>> {
       await session.create('main', {})
     await project.sync()
     restoreShell = await shell.start()
+    stops.push(await chat.start(controller.signal))
     await worker.recover()
     unregister.push(scheduler.use({ id: 'supermesh:runtime', cron: '* * * * * *' }, () => track(async () => {
       await worker.rescue()
@@ -148,6 +150,10 @@ async function activate(): Promise<() => Promise<void>> {
       const failures = flushed.filter(result => !result.ok)
       if (failures.length)
         throw new Error(failures.map(result => result.reason ?? 'channel_operation_failed').join(', '))
+    })))
+    unregister.push(scheduler.use({ id: 'supermesh:chat:flush', cron: '*/5 * * * * *' }, () => track(async () => {
+      await chat.tickPassiveAll()
+      await chat.flushAll(controller.signal)
     })))
     dispose = close
     return close

@@ -1,7 +1,21 @@
+import type { Selectable } from 'kysely'
+import type { DB } from '@/database/types'
+import type { ChatApprovalSummary } from '@/types/chat'
 import { defineHandler } from 'h3'
+import { lookupTicketApproval } from '@/channel/chat'
 import { db } from '@/database'
 
-export default defineHandler(async () => {
+export interface PendingInboxItem extends Selectable<DB['inbox']> {
+  approval?: ChatApprovalSummary
+}
+
+export default defineHandler(async (): Promise<PendingInboxItem[]> => {
   const [pending, openTickets] = await Promise.all([db.inbox.listPending('user'), db.ticket.listOpen()])
-  return pending.filter(message => !message.ticketId || openTickets.some(ticket => ticket.id === message.ticketId))
+  const visible = pending.filter(message => !message.ticketId || openTickets.some(ticket => ticket.id === message.ticketId))
+  return Promise.all(visible.map(async (message): Promise<PendingInboxItem> => {
+    if (message.kind !== 'ask')
+      return message
+    const approval = await lookupTicketApproval(message.id)
+    return approval ? { ...message, approval } : message
+  }))
 })

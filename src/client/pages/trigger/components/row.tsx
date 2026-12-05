@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Topic } from '@/client/pages/trigger/model'
 import { Tag } from '@deepseek-ai/dsh-client-ui-primitives'
-import { FeishuIcon, GitHubIcon, GitLabIcon } from '@/client/components/icons'
+import { FeishuIcon, GitHubIcon, GitLabIcon, QQIcon } from '@/client/components/icons'
 import { useActions } from '@/client/hooks/use-store'
 import { useTranslation } from '@/client/hooks/use-translation'
 import { deliveryStatus, KINDS, STATUSES } from '@/client/pages/trigger/model'
@@ -10,9 +10,9 @@ export function Row({ topic }: { topic: Topic }): ReactNode {
   const { t } = useTranslation()
   const { openThread } = useActions()
   const record = topic.latest
-  const Icon = record.channel === 'github' ? GitHubIcon : record.channel === 'feishu' ? FeishuIcon : GitLabIcon
+  const Icon = record.channel === 'github' ? GitHubIcon : record.channel === 'feishu' ? FeishuIcon : record.channel === 'qq' ? QQIcon : GitLabIcon
   const status = STATUSES[deliveryStatus({ ...record, deliveries: topic.events.flatMap(event => [...event.deliveries]) })]
-  const channel = record.channel === 'feishu' ? t('triggerFeishu') : record.channel === 'github' ? 'GitHub' : 'GitLab'
+  const channel = record.channel === 'feishu' ? t('triggerFeishu') : record.channel === 'qq' ? t('triggerQq') : record.channel === 'github' ? 'GitHub' : 'GitLab'
   return (
     <li className="border-t border-(--dsw-alias-border-l3) first:border-t-0">
       <button type="button" onClick={() => openThread(record.thread.id)} aria-label={`${t('triggerOpenTopic')} ${record.thread.title}`} className="group/topic flex w-full cursor-pointer items-start gap-3 rounded-xl border-0 bg-transparent p-4 text-left font-[inherit] outline-none transition-colors hover:bg-(--dsw-alias-card-fill) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--dsw-alias-state-business-primary)">

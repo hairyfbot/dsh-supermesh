@@ -1,0 +1,167 @@
+import { defineTool } from '@deepseek-ai/dsh-tools'
+import { isChatChannelId, listChatChannelIds } from '@/channel/chat'
+import { chat } from '@/service/chat'
+import { session } from '@/service/session'
+
+export const get_chat_observer = defineTool({
+  name: 'get_chat_observer',
+  description: '查看聊天渠道的群聊旁听语义规则（关注主题、忽略主题、补充指令）、已发现活跃群列表、实时缓冲/冷却/小时预算状态、近期旁听评估历史与规则变更记录。仅主编排可调用，不暴露凭据或用户黑白名单。',
+  parameters: {
+    threadId: {
+      type: 'string',
+      description: '可选话题 ID（直接取邮箱里的 threadId，自动识别聊天渠道与群聊 ID，免手动拆分）。',
+    },
+    channelId: {
+      type: 'string',
+      description: '可选聊天渠道 ID（例如 feishu、qq 等已注册聊天渠道）；与 threadId 均省略则返回全部聊天渠道。',
+    },
+    chatId: {
+      type: 'string',
+      description: '可选群聊 ID；提供（或由 threadId 自动提取）时聚焦返回该群的生效规则、实时状态与近期旁听历史。',
+    },
+    includeRuns: {
+      type: 'boolean',
+      description: '是否附带近期旁听评估历史（默认 true），便于排查误报/漏报并自主优化主题规则。',
+    },
+    runLimit: {
+      type: 'integer',
+      description: '返回的旁听评估历史条数（1–50，默认 10）。',
+    },
+  },
+  output: {
+    schema: { type: 'string', description: '脱敏后的群聊旁听规则、实时状态与评估历史 JSON。' },
+    render: (_args, value) => [{ type: 'text', text: value }],
+  },
+  execute: async (args, exec) => {
+    const identity = await session.resolve(exec.agent?.session.id ?? '')
+    if (!identity)
+      throw new Error('当前会话没有 Supermesh 身份')
+    if (identity.role !== 'main')
+      throw new Error('仅主编排可调用')
+    if (args.channelId !== undefined && !isChatChannelId(args.channelId))
+      throw new Error(`不支持的聊天渠道，可用聊天渠道：${listChatChannelIds().join('、')}`)
+    if (args.runLimit !== undefined && (!Number.isInteger(args.runLimit) || args.runLimit < 1 || args.runLimit > 50))
+      throw new Error('runLimit 必须是 1–50 之间的整数')
+
+    const result = await chat.getObserverRules({
+      ...(args.threadId !== undefined ? { threadId: args.threadId } : {}),
+      ...(args.channelId !== undefined ? { channelId: args.channelId } : {}),
+      ...(args.chatId !== undefined ? { chatId: args.chatId } : {}),
+      ...(args.includeRuns !== undefined ? { includeRuns: args.includeRuns } : {}),
+      ...(args.runLimit !== undefined ? { runLimit: args.runLimit } : {}),
+    })
+    return JSON.stringify(result)
+  },
+})
+
+export const update_chat_observer = defineTool({
+  name: 'update_chat_observer',
+  description: '自主调优聊天渠道全局或单群的旁听语义规则（关注主题、忽略闲聊主题、补充指令）。支持增量增删（优先使用，防止误删已有主题）与全量替换；每次修改都会记录变更日志。仅主编排可调用，不能修改凭据、用户黑白名单、建单审批策略或渠道开关。',
+  parameters: {
+    threadId: {
+      type: 'string',
+      description: '可选话题 ID（取邮箱里的 threadId，自动识别聊天渠道与群聊 ID）；与 channelId 至少提供一个。',
+    },
+    channelId: {
+      type: 'string',
+      description: '可选聊天渠道 ID（例如 feishu、qq 等已注册聊天渠道）；未传 threadId 时必填。',
+    },
+    chatId: {
+      type: 'string',
+      description: '可选群聊 ID；省略则更新渠道全局规则，提供（或由群聊 threadId 提取）则更新该群专属规则。',
+    },
+    scope: {
+      type: 'string',
+      enum: ['channel', 'group'],
+      description: '可选显式作用域；传了 threadId 但希望修改渠道全局规则时设为 channel。',
+    },
+    instructions: {
+      type: 'string',
+      description: '自然语言旁听补充指令（传空字符串可清空）。',
+    },
+    addFocusTopics: {
+      type: 'array',
+      items: { type: 'string' },
+      description: '增量添加重点关注主题词（保留已有项，优先推荐）。',
+    },
+    removeFocusTopics: {
+      type: 'array',
+      items: { type: 'string' },
+      description: '增量移除重点关注主题词。',
+    },
+    replaceFocusTopics: {
+      type: 'array',
+      items: { type: 'string' },
+      description: '全量替换重点关注主题词列表（与 addFocusTopics / removeFocusTopics 互斥）。',
+    },
+    addIgnoreTopics: {
+      type: 'array',
+      items: { type: 'string' },
+      description: '增量添加明确忽略的闲聊主题词（保留已有项，优先推荐）。',
+    },
+    removeIgnoreTopics: {
+      type: 'array',
+      items: { type: 'string' },
+      description: '增量移除忽略主题词。',
+    },
+    replaceIgnoreTopics: {
+      type: 'array',
+      items: { type: 'string' },
+      description: '全量替换忽略主题词列表（与 addIgnoreTopics / removeIgnoreTopics 互斥）。',
+    },
+    reason: {
+      type: 'string',
+      required: true,
+      description: '简明说明本次调整旁听规则的原因，将写入变更日志供人工追溯。',
+    },
+  },
+  output: {
+    schema: { type: 'string', description: '更新后的群聊旁听语义规则与变更记录 JSON。' },
+    render: (_args, value) => [{ type: 'text', text: value }],
+  },
+  execute: async (args, exec) => {
+    const identity = await session.resolve(exec.agent?.session.id ?? '')
+    if (!identity)
+      throw new Error('当前会话没有 Supermesh 身份')
+    if (identity.role !== 'main')
+      throw new Error('仅主编排可调用')
+    if (!args.threadId?.trim() && !args.channelId?.trim())
+      throw new Error('必须提供 threadId 或 channelId 之一')
+    if (args.channelId !== undefined && !isChatChannelId(args.channelId))
+      throw new Error(`不支持的聊天渠道，可用聊天渠道：${listChatChannelIds().join('、')}`)
+    const reason = args.reason.trim()
+    if (!reason)
+      throw new Error('reason 不能为空，请简明说明本次规则调整原因')
+    if (args.replaceFocusTopics !== undefined && (args.addFocusTopics !== undefined || args.removeFocusTopics !== undefined))
+      throw new Error('replaceFocusTopics 不能与 addFocusTopics 或 removeFocusTopics 同时传入')
+    if (args.replaceIgnoreTopics !== undefined && (args.addIgnoreTopics !== undefined || args.removeIgnoreTopics !== undefined))
+      throw new Error('replaceIgnoreTopics 不能与 addIgnoreTopics 或 removeIgnoreTopics 同时传入')
+
+    const hasMutation = args.instructions !== undefined
+      || args.addFocusTopics !== undefined
+      || args.removeFocusTopics !== undefined
+      || args.replaceFocusTopics !== undefined
+      || args.addIgnoreTopics !== undefined
+      || args.removeIgnoreTopics !== undefined
+      || args.replaceIgnoreTopics !== undefined
+    if (!hasMutation)
+      throw new Error('至少需要提供 instructions 或一项 focusTopics / ignoreTopics 修改参数')
+
+    const updated = await chat.updateObserverCriteria({
+      ...(args.threadId !== undefined ? { threadId: args.threadId } : {}),
+      ...(args.channelId !== undefined ? { channelId: args.channelId } : {}),
+      ...(args.chatId !== undefined ? { chatId: args.chatId } : {}),
+      ...(args.scope !== undefined ? { scope: args.scope } : {}),
+      ...(args.instructions !== undefined ? { instructions: args.instructions } : {}),
+      ...(args.addFocusTopics !== undefined ? { addFocusTopics: args.addFocusTopics } : {}),
+      ...(args.removeFocusTopics !== undefined ? { removeFocusTopics: args.removeFocusTopics } : {}),
+      ...(args.replaceFocusTopics !== undefined ? { replaceFocusTopics: args.replaceFocusTopics } : {}),
+      ...(args.addIgnoreTopics !== undefined ? { addIgnoreTopics: args.addIgnoreTopics } : {}),
+      ...(args.removeIgnoreTopics !== undefined ? { removeIgnoreTopics: args.removeIgnoreTopics } : {}),
+      ...(args.replaceIgnoreTopics !== undefined ? { replaceIgnoreTopics: args.replaceIgnoreTopics } : {}),
+      actor: 'main',
+      reason,
+    })
+    return JSON.stringify(updated)
+  },
+})

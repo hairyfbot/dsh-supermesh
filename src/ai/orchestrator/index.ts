@@ -5,6 +5,7 @@ import * as sharedCommunicate from '@/ai/_shared/tools/communicate'
 import * as inbox from '@/ai/_shared/tools/inbox'
 import * as sharedTicket from '@/ai/_shared/tools/ticket'
 import * as communicateTools from '@/ai/orchestrator/tools/communicate'
+import * as observerTools from '@/ai/orchestrator/tools/observer'
 import * as supervisorTools from '@/ai/orchestrator/tools/supervisor'
 import * as threadTools from '@/ai/orchestrator/tools/thread'
 import * as ticketTools from '@/ai/orchestrator/tools/ticket'
@@ -26,6 +27,8 @@ export const orchestrator = definePreset({
     inbox.inbox_kill,
 
     communicateTools.ask_user,
+    observerTools.get_chat_observer,
+    observerTools.update_chat_observer,
 
     supervisorTools.supervisor_list,
     supervisorTools.create_supervisor,

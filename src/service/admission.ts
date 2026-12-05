@@ -2,8 +2,13 @@ import type { Selectable } from 'kysely'
 import type { DB } from '@/database/types'
 import type { TriggerStrength } from '@/types/admission'
 import { latestTrigger, triggerStrengthOf } from '@/channel/_shared/admission'
+import { isApprovalAllowed, isChatChannelId, normalizeChatConfig } from '@/channel/chat'
 import { db } from '@/database'
+import { chat } from '@/service/chat'
+import { courier } from '@/service/courier'
 import { setting } from '@/service/setting'
+
+const CLOSED_TICKET_STATUS = new Set(['done', 'completed', 'cancelled'])
 
 async function admin(actorName: string | null): Promise<boolean> {
   const name = (actorName ?? '').toLowerCase()
@@ -19,8 +24,36 @@ async function ownAccount(trigger: Selectable<DB['trigger']>): Promise<boolean> 
 /** 按触发自身的点名事实和话题订阅判强度；订阅状态每次现查，票可能在建票之后才挂上。 */
 export async function triggerStrength(trigger: Selectable<DB['trigger']>): Promise<TriggerStrength> {
   const thread = await db.thread.findById(trigger.threadId)
+  if (isChatChannelId(trigger.channelId)) {
+    const [meta, config, followers, self] = await Promise.all([
+      courier.state<{ senderId?: string }>(trigger.channelId, 'trigger_meta', trigger.id),
+      chat.loadConfig(trigger.channelId).catch(() => normalizeChatConfig(null)),
+      db.ticketThread.listFollowers(trigger.threadId),
+      ownAccount(trigger),
+    ])
+    const subscribed = trigger.ref !== 'passive_batch'
+      && followers.some(row => !CLOSED_TICKET_STATUS.has(row.status))
+    const chatAdmin = isApprovalAllowed(config, meta?.senderId || trigger.actorName || '')
+    return triggerStrengthOf({
+      self,
+      kind: trigger.kind,
+      issue: false,
+      human: Boolean(trigger.human),
+      mentioned: Boolean(trigger.mentioned),
+      subscribed,
+      admin: chatAdmin,
+    })
+  }
   const subscribed = (await db.ticketThread.listTicketIds(trigger.threadId)).length > 0
-  return triggerStrengthOf({ self: await ownAccount(trigger), kind: trigger.kind, issue: thread?.kind === 'issue', human: Boolean(trigger.human), mentioned: Boolean(trigger.mentioned), subscribed, admin: await admin(trigger.actorName) })
+  return triggerStrengthOf({
+    self: await ownAccount(trigger),
+    kind: trigger.kind,
+    issue: thread?.kind === 'issue',
+    human: Boolean(trigger.human),
+    mentioned: Boolean(trigger.mentioned),
+    subscribed,
+    admin: await admin(trigger.actorName),
+  })
 }
 
 /** 建票闸用：指定 triggerId 时按那条触发判，否则取这些话题里最新的一条人类触发。带上判的是哪条，拒绝时才能指出实际触发。 */

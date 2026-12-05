@@ -321,6 +321,48 @@ export async function getApiSupermeshChannelIdAuthenticationAuthenticationId(pat
 }
 
 /** @method get */
+export async function getApiSupermeshChatRoom(query?: Types.GetApiSupermeshChatRoomQuery, config?: RequestInit) {
+  const querystr = new URLSearchParams(Object.entries(query || {}));
+  const response = await fetch(`/api/supermesh/chat/room?${querystr}`, {
+    ...config,
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+  return response.json() as Promise<Types.GetApiSupermeshChatRoomResponse>;
+}
+
+/** @method get */
+export async function getApiSupermeshChatRoomChannelIdChatId(paths: Types.GetApiSupermeshChatRoomchannelIdchatIdPath, query?: Types.GetApiSupermeshChatRoomchannelIdchatIdQuery, config?: RequestInit) {
+  const querystr = new URLSearchParams(Object.entries(query || {}));
+  const response = await fetch(`/api/supermesh/chat/room/${paths.channelId}/${paths.chatId}?${querystr}`, {
+    ...config,
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+  return response.json() as Promise<Types.GetApiSupermeshChatRoomchannelIdchatIdResponse>;
+}
+
+/** @method post */
+export async function postApiSupermeshChatRoomChannelIdChatIdObserve(paths: Types.PostApiSupermeshChatRoomchannelIdchatIdObservePath, config?: RequestInit) {
+  const response = await fetch(`/api/supermesh/chat/room/${paths.channelId}/${paths.chatId}/observe`, {
+    method: "POST",
+    ...config,
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+  return response.json() as Promise<Types.PostApiSupermeshChatRoomchannelIdchatIdObserveResponse>;
+}
+
+/** @method patch */
+export async function patchApiSupermeshChatObserverCriteria(body: Types.PatchApiSupermeshChatObserverCriteriaBody, config?: RequestInit) {
+  const response = await fetch("/api/supermesh/chat/observer/criteria", {
+    headers: { "Content-Type": "application/json" },
+    method: "PATCH",
+    body: JSON.stringify(body),
+    ...config,
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+  return response.json() as Promise<Types.PatchApiSupermeshChatObserverCriteriaResponse>;
+}
+
+/** @method get */
 export async function getApiSupermeshSetting(config?: RequestInit) {
   const response = await fetch("/api/supermesh/setting", {
     ...config,
