@@ -289,9 +289,10 @@ export class GitHubChannel implements ChannelAdapter {
         return { rows: array(value.body).map(record), notModified: false, etag: value.etag }
       },
       // 游标按「读到的最新条目时间」推进，回退 5 秒重叠（官方 cursorAt 同值）。
+      // review 行只有 submitted_at，没有 updated_at/created_at：时间戳字段按行类型取，不能当成所有流的通用字段。
       // 空结果不动游标 —— 按 startedAt 推进会跳过采集窗口内新建的条目，正是漏采的原因。
       advance: (cursor, rows) => {
-        const newest = Math.max(...rows.map(row => Date.parse(timestamp(row.updated_at))).filter(Number.isFinite))
+        const newest = Math.max(...rows.map(row => Date.parse(timestamp(row.updated_at ?? row.submitted_at ?? row.created_at))).filter(Number.isFinite))
         const moved = Number.isFinite(newest) ? new Date(newest - 5_000).toISOString() : cursor.since
         const since = moved > cursor.since ? moved : cursor.since
         // ETag 只对应发出请求时用的 since：游标没动才能在下一次继续带上它。
