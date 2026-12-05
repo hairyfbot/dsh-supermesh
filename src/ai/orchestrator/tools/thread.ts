@@ -9,7 +9,7 @@ export const triage_thread = defineTool({
     threadId: {
       type: 'string',
       required: true,
-      description: '话题 id，形如 github:42 或 feishu:<chat>:<root>。',
+      description: '话题 id，形如 github:owner/repo:42、qq:group:<groupOpenid> 或 feishu:<chat>:<root>。',
     },
     action: {
       type: 'string',

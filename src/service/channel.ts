@@ -4,45 +4,99 @@ import type { DB } from '@/database/types'
 import type { ChannelConnection, ChannelDrop, ChannelKind, ChannelView } from '@/service/channel.types'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { getServerContext } from 'dsh-h3/utils'
+import {
+  getChatDriver,
+  isChatChannelId,
+  listDriverCapabilities,
+  normalizeChatConfig,
+} from '@/channel/chat'
 import { db } from '@/database'
 import { server } from '@/server'
+import { chat } from '@/service/chat'
 import { noreplyEmail } from '@/utils/git-identity'
 import { defineService } from '@/utils/service'
 
-const presets = [{ id: 'github', name: 'GitHub' }, { id: 'gitlab', name: 'GitLab' }, { id: 'feishu', name: '飞书' }] as const
+const presets = [
+  { id: 'github', name: 'GitHub' },
+  { id: 'gitlab', name: 'GitLab' },
+  { id: 'feishu', name: '飞书' },
+  { id: 'qq', name: 'QQ' },
+] as const
+
 let writing: Promise<unknown> = Promise.resolve()
 
 export const channel = defineService({
   async list(): Promise<ChannelView[]> {
     const [rows, accounts] = await Promise.all([db.channel.listAll(), db.channelAccount.listAll()])
     return Promise.all(presets.map(async (preset): Promise<ChannelView> => {
-      const row = rows.find(row => row.id === preset.id)
-      const members = accounts.filter(account => account.channelId === preset.id).map(({ id, channelId, role, name, avatar, status, createdAt }) => ({ id, channelId, role, name, avatar, status, createdAt }))
-      const supported = preset.id !== 'feishu'
+      const row = rows.find(item => item.id === preset.id)
+      const members = accounts
+        .filter(account => account.channelId === preset.id)
+        .map(({ id, channelId, role, name, avatar, status, createdAt }) => ({ id, channelId, role, name, avatar, status, createdAt }))
+
+      if (isChatChannelId(preset.id)) {
+        const [credSummary, chatConfig, stored, lastDropRow] = await Promise.all([
+          chat.getCredentialsSummary(preset.id),
+          chat.loadConfig(preset.id).catch(() => normalizeChatConfig(null)),
+          db.sourceState.find(preset.id, 'configuration'),
+          db.sourceState.find(preset.id, 'admission:last_drop'),
+        ])
+        const driverStatus = chat.statusOf(preset.id)
+        const driver = getChatDriver(preset.id)
+        const enabled = Boolean(row?.enabled)
+        const configured = credSummary.hasCredential || members.length > 0 || Boolean(stored)
+        const metadata = readMetadata(stored?.value)
+        const isOnline = driverStatus.status === 'connected' || members.some(account => account.role === 'bot' && account.status === 'online')
+        return {
+          id: preset.id,
+          kind: preset.id,
+          category: 'chat',
+          name: row?.name ?? preset.name,
+          host: row?.host ?? null,
+          enabled,
+          createdAt: row?.createdAt ?? '',
+          accounts: members,
+          configured,
+          supported: true,
+          hasCredential: credSummary.hasCredential,
+          status: !configured ? 'unconfigured' : !enabled ? 'disabled' : isOnline ? 'online' : 'offline',
+          commitName: metadata.commitName,
+          commitEmail: metadata.commitEmail,
+          commitEmailSuggestion: '',
+          providerId: metadata.providerId || driverStatus.botId || credSummary.appId,
+          lastDrop: dropOf(lastDropRow),
+          capabilities: driver ? listDriverCapabilities(driver) : [],
+          appId: credSummary.appId,
+          chatConfig,
+          connectionStatus: driverStatus.status,
+          connectionError: driverStatus.lastError ?? null,
+        }
+      }
+
+      const forgeId = preset.id
       const [hasCredential, stored, lastDropRow] = await Promise.all([
-        preset.id === 'feishu'
-          ? Promise.resolve(false)
-          : credentials().resolve(ref(preset.id)).then(async current => Boolean(current?.value?.trim() || (await credentials().resolve(legacyRef(preset.id)))?.value?.trim())),
-        db.sourceState.find(preset.id, 'configuration'),
-        db.sourceState.find(preset.id, 'admission:last_drop'),
+        credentials().resolve(ref(forgeId)).then(async current => Boolean(current?.value?.trim() || (await credentials().resolve(legacyRef(forgeId)))?.value?.trim())),
+        db.sourceState.find(forgeId, 'configuration'),
+        db.sourceState.find(forgeId, 'admission:last_drop'),
       ])
-      const enabled = supported && Boolean(row?.enabled)
+      const enabled = Boolean(row?.enabled)
       const configured = hasCredential || members.length > 0 || Boolean(stored)
       const metadata = readMetadata(stored?.value)
       const bot = members.find(account => account.role === 'bot')
-      const suggestion = bot && (preset.id === 'github' || preset.id === 'gitlab') ? noreplyEmail(preset.id, bot.name, metadata.providerId, row?.host ?? (preset.id === 'gitlab' ? 'https://gitlab.com' : 'https://github.com')) : ''
+      const suggestion = bot ? noreplyEmail(preset.id, bot.name, metadata.providerId, row?.host ?? (preset.id === 'gitlab' ? 'https://gitlab.com' : 'https://github.com')) : ''
       return {
         id: preset.id,
         kind: preset.id,
+        category: 'forge',
         name: row?.name ?? preset.name,
         host: row?.host ?? (preset.id === 'gitlab' ? 'https://gitlab.com' : null),
         enabled,
         createdAt: row?.createdAt ?? '',
         accounts: members,
         configured,
-        supported,
+        supported: true,
         hasCredential,
-        status: !supported ? 'unsupported' : !configured ? 'unconfigured' : !enabled ? 'disabled' : members.some(account => account.role === 'bot' && account.status === 'online') ? 'online' : 'offline',
+        status: !configured ? 'unconfigured' : !enabled ? 'disabled' : members.some(account => account.role === 'bot' && account.status === 'online') ? 'online' : 'offline',
         commitName: metadata.commitName,
         commitEmail: metadata.commitEmail,
         commitEmailSuggestion: suggestion,
@@ -59,12 +113,12 @@ export const channel = defineService({
   connection(kind: ChannelKind): Promise<ChannelConnection> {
     return channel.serialize(async () => {
       const row = await db.channel.findById(kind)
-      const token = kind === 'feishu' ? undefined : await channel.resolveCredential(kind)
-      return Object.freeze({ host: row?.host ?? (kind === 'gitlab' ? 'https://gitlab.com' : null), token, enabled: kind !== 'feishu' && Boolean(row?.enabled) })
+      const token = isChatChannelId(kind) ? undefined : await channel.resolveCredential(kind)
+      return Object.freeze({ host: row?.host ?? (kind === 'gitlab' ? 'https://gitlab.com' : null), token, enabled: Boolean(row?.enabled) })
     })
   },
   async resolveCredential(kind: ChannelKind): Promise<string | undefined> {
-    if (kind === 'feishu')
+    if (isChatChannelId(kind))
       return undefined
     const stored = await credentials().resolve(ref(kind))
     if (stored?.value?.trim())

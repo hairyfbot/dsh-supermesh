@@ -1,14 +1,14 @@
 import type { Selectable } from 'kysely'
 import type { DB } from '@/database/types'
 
-export type ChannelId = 'github' | 'gitlab' | 'feishu'
+export type ChannelId = 'github' | 'gitlab' | 'feishu' | 'qq'
 
 export type ThreadRow = Selectable<DB['thread']>
 export type InboxRow = Selectable<DB['inbox']>
 export type TicketRow = Selectable<DB['ticket']>
 export type ProjectRow = Selectable<DB['project']>
 
-export type ItemKind = 'issue' | 'pull' | 'comment' | 'review' | 'review_comment'
+export type ItemKind = 'issue' | 'pull' | 'comment' | 'review' | 'review_comment' | 'chat' | 'message'
 
 export type ChannelRow = Record<string, unknown>
 

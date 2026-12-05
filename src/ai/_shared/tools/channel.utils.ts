@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { extractChatScopeAndId, isChatChannelId } from '@/channel/chat'
 import { db } from '@/database'
 
 /**
@@ -24,10 +25,81 @@ export function replyKey(triggerId: string, body: string): string {
   return `reply:${createHash('sha256').update(JSON.stringify([triggerId, body])).digest('hex').slice(0, 32)}`
 }
 
-export async function isThreadId(value: string): Promise<boolean> {
-  if (!/^[\w-]+:[\w./-]+$/.test(value))
+function isBareChannelKey(value: string): boolean {
+  const trimmed = value.trim()
+  if (!trimmed || !trimmed.includes(':'))
     return false
-  return Boolean(await db.thread.findById(value))
+  if (/\s/.test(trimmed) || /^https?:\/\//i.test(trimmed))
+    return false
+  return !trimmed.startsWith('/')
+}
+
+export async function isThreadId(value: string): Promise<boolean> {
+  if (!isBareChannelKey(value))
+    return false
+  return Boolean(await db.thread.findById(value.trim()))
+}
+
+export async function isTriggerId(value: string): Promise<boolean> {
+  if (!isBareChannelKey(value))
+    return false
+  return Boolean(await db.trigger.findById(value.trim()))
+}
+
+export function isPrivateChatThread(thread: { kind: string, channelId: string, refId: string }): boolean {
+  if (thread.kind !== 'chat' || !isChatChannelId(thread.channelId))
+    return false
+  return extractChatScopeAndId(thread.channelId, thread.refId).scope === 'direct'
+}
+
+export function assertRoleCanReadThread(
+  role: string,
+  thread: { id: string, kind: string, channelId: string, refId: string },
+  allowedThreads: ReadonlySet<string>,
+): void {
+  if (role === 'worker' && isPrivateChatThread(thread) && !allowedThreads.has(thread.id))
+    throw new Error('Worker 不能读取非本任务的私聊内容')
+}
+
+export async function filterTicketThreadsForRole(
+  role: string,
+  ownTicketId: string | undefined,
+  targetTicketId: string,
+  links: { threadId: string }[],
+  allowedThreads: ReadonlySet<string>,
+): Promise<{ threadId: string }[]> {
+  if (role !== 'worker' || targetTicketId === ownTicketId)
+    return links
+
+  const accessible: { threadId: string }[] = []
+  for (const link of links) {
+    if (allowedThreads.has(link.threadId)) {
+      accessible.push(link)
+      continue
+    }
+    const thread = await db.thread.findById(link.threadId)
+    if (thread && !isPrivateChatThread(thread))
+      accessible.push(link)
+  }
+  return accessible
+}
+
+export async function isThreadSubscribedForTrigger(threadId: string, triggerAt: string): Promise<boolean> {
+  const followers = await db.ticketThread.listFollowers(threadId)
+  if (followers.some(row => !['done', 'completed', 'cancelled'].includes(row.status)))
+    return true
+
+  for (const row of followers) {
+    if (row.status !== 'done' && row.status !== 'completed')
+      continue
+    const ticket = await db.ticket.findById(row.ticketId)
+    if (!ticket)
+      continue
+    const settledAt = ticket.endedAt ?? ticket.updatedAt
+    if (triggerAt <= settledAt)
+      return true
+  }
+  return false
 }
 
 export function observe(exec: { agent?: { session?: object } }, threadId: string, version: string): void {

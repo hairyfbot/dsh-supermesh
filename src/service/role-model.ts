@@ -87,6 +87,8 @@ export const roleModel = defineService({
 })
 
 async function roleSessionIds(role: RoleName): Promise<string[]> {
+  if (role === 'observer')
+    return []
   if (role === 'main') {
     const id = await storage.getItem<string>('orchestrator.id')
     return id ? [id] : []

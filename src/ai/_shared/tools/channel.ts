@@ -1,125 +1,255 @@
+import type { ChatReadMode, ChatReadOptions } from '@/channel/chat'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { isThreadId, markThread, replyKey, requireObserved } from '@/ai/_shared/tools/channel.utils'
+import {
+  assertRoleCanReadThread,
+  filterTicketThreadsForRole,
+  isThreadId,
+  isThreadSubscribedForTrigger,
+  isTriggerId,
+  markThread,
+  replyKey,
+  requireObserved,
+} from '@/ai/_shared/tools/channel.utils'
 import { addressedToBot } from '@/channel/_shared/admission'
+import { isChatChannelId } from '@/channel/chat'
 import { github } from '@/channel/github/channel'
 import { gitlab } from '@/channel/gitlab/channel'
 import { db } from '@/database'
+import { chat } from '@/service/chat'
 import { session } from '@/service/session'
+
+type ReadChannelView = 'messages' | 'meta' | 'message' | 'parent' | 'root' | 'around'
+
+function assertNoChatOnlyOptions(
+  args: { includeDismissed?: boolean, pattern?: string, latest?: boolean },
+  contextLabel: string,
+): void {
+  if (args.includeDismissed !== undefined || args.pattern !== undefined || args.latest !== undefined)
+    throw new Error(`includeDismissed、pattern、latest 仅适用于读取聊天消息，不能用于 ${contextLabel}`)
+}
+
+function buildChatReadOptions(args: { includeDismissed?: boolean, pattern?: string, latest?: boolean }): ChatReadOptions | undefined {
+  if (args.includeDismissed === undefined && args.pattern === undefined && args.latest === undefined)
+    return undefined
+  return {
+    ...(args.includeDismissed !== undefined ? { includeDismissed: args.includeDismissed } : {}),
+    ...(args.pattern !== undefined ? { pattern: args.pattern } : {}),
+    ...(args.latest !== undefined ? { latest: args.latest } : {}),
+  }
+}
 
 export const read_channel = defineTool({
   name: 'read_channel',
-  description: '读渠道原文，靠 resource 路径前缀分发。返回 { items, next_offset, next_resource }，两条翻页轴都要跟完。',
+  description: '统一读取渠道话题、触发上下文、工单关联来源或外部 GitHub/GitLab 资源。Worker 可只读本任务来源、所有群聊、工单与仓库 Issue/PR，不能读取非本任务私聊。',
   parameters: {
     resource: {
       type: 'string',
       required: true,
-      description: '资源路径，前缀决定分发：github/…、gitlab/…、gitlab:<项目>:issue|pull:<编号>、渠道原文 URL、trigger/<id>、thread/<id>、ticket/<id>。',
+      description: '资源路径：thread/<threadId>（或裸 <threadId>，默认直出消息）、trigger/<triggerId>（或裸 <triggerId>，默认读触发元信息）、ticket/<ticketId>，或 GitHub/GitLab URL 与简写（github/...、github:...、gitlab/...、gitlab:...）。',
+    },
+    view: {
+      type: 'string',
+      enum: ['messages', 'meta', 'message', 'parent', 'root', 'around'],
+      description: '读取视图：messages=消息正文流（thread/<id> 默认），meta=话题或触发元信息（trigger/<id> 默认）；message/parent/root/around 仅用于聊天 trigger/<id> 取原消息、被引用父消息、根消息或周边对话。',
     },
     offset: {
       type: 'integer',
-      description: '从上一次的 next_offset 续读；0 表示重读同一份快照的开头。',
+      description: '从上一次的 next_offset 续读；0 表示起点（latest=true 时从末尾往前偏移）。',
     },
     limit: {
       type: 'integer',
-      description: '本次最多返回多少条；省略则用渠道默认值。',
+      description: '本次最多返回多少条（1–100，默认 50）。',
+    },
+    latest: {
+      type: 'boolean',
+      description: '聊天记录传 true 时从最新消息往前取最近 limit 条（页内仍按时间正序排列，适合核对群聊近期上下文）。',
+    },
+    includeDismissed: {
+      type: 'boolean',
+      description: '群聊历史默认折叠旁听跳过的闲聊片段；传 true 时展开全部被折叠的原始闲聊消息。',
+    },
+    pattern: {
+      type: 'string',
+      description: '按正则表达式（忽略大小写，最长 200 字符）在聊天消息中检索匹配项；配合 includeDismissed=true 可一并搜索闲聊归档。',
     },
   },
   output: {
-    schema: { type: 'string', description: '本条资源的正文分片，末尾附 next_offset / next_resource。' },
+    schema: { type: 'string', description: '渠道内容分片或元信息 JSON，末尾附 next_offset / next_resource。' },
     render: (_args, value) => [{ type: 'text', text: value }],
   },
   execute: async (args, exec) => {
     const identity = await session.resolve(exec.agent?.session.id ?? '')
     if (!identity)
       throw new Error('当前会话没有 Supermesh 身份')
+
     const offset = args.offset ?? 0
     const limit = args.limit ?? 50
     if (!Number.isInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 100)
       throw new Error('offset 必须非负，limit 必须在 1–100')
-    const resource = args.resource.startsWith('github/') ? `https://github.com/${args.resource.slice(7)}` : args.resource
-    const links = identity.role === 'worker' && identity.ticketId ? await db.ticketThread.listByTicket(identity.ticketId) : []
+
+    const resource = args.resource.trim()
+    const view = args.view as ReadChannelView | undefined
+    const chatReadOptions = buildChatReadOptions(args)
+    const links = identity.role === 'worker' && identity.ticketId
+      ? await db.ticketThread.listByTicket(identity.ticketId)
+      : []
     const allowedThreads = new Set(links.map(link => link.threadId))
-    let items: unknown[]
-    let nextResource: string | null = null
-    if (resource.startsWith('trigger/')) {
-      const trigger = await db.trigger.findById(resource.slice(8))
+
+    const resolvedTriggerId = resource.startsWith('trigger/')
+      ? resource.slice('trigger/'.length).trim()
+      : await isTriggerId(resource)
+        ? resource
+        : null
+
+    if (resolvedTriggerId !== null) {
+      const trigger = await db.trigger.findById(resolvedTriggerId)
       if (!trigger)
         throw new Error('触发不存在')
-      if (identity.role === 'worker' && !allowedThreads.has(trigger.threadId))
-        throw new Error('Worker 只能读取本任务来源')
-      await markThread(exec, trigger.threadId)
-      items = [trigger]
+      const thread = await db.thread.findById(trigger.threadId)
+      if (thread) {
+        assertRoleCanReadThread(identity.role, thread, allowedThreads)
+        await markThread(exec, thread.id)
+      }
+
+      const targetView = view ?? 'meta'
+      if (targetView === 'meta') {
+        assertNoChatOnlyOptions(args, 'trigger/<id> 的 meta 视图')
+        const items = [trigger].slice(offset, offset + limit)
+        return JSON.stringify({ items, next_offset: null, next_resource: null })
+      }
+
+      if (thread?.kind === 'chat' && isChatChannelId(thread.channelId)) {
+        const chatChannel = chat.getChannel(thread.channelId)
+        if (!chatChannel)
+          throw new Error(`聊天渠道 ${thread.channelId} 不可用`)
+        const mode: ChatReadMode = targetView === 'messages' ? 'thread' : targetView
+        const result = await chatChannel.readTrigger(trigger.id, mode, offset, limit, exec.signal, chatReadOptions)
+        return JSON.stringify({ trigger, thread, ...result })
+      }
+
+      if (thread && (thread.channelId === 'github' || thread.channelId === 'gitlab') && thread.url) {
+        if (targetView !== 'messages')
+          throw new Error(`view=${targetView} 仅适用于聊天渠道触发`)
+        assertNoChatOnlyOptions(args, 'GitHub/GitLab 触发')
+        const adapter = thread.channelId === 'gitlab' ? gitlab : github
+        const normalized = await adapter.normalize(thread.url)
+        const result = await adapter.read(normalized, offset, limit, exec.signal)
+        return JSON.stringify({ trigger, thread, ...result })
+      }
+
+      throw new Error(`当前触发不支持 view=${targetView}`)
     }
-    else if (resource.startsWith('thread/')) {
-      const thread = await db.thread.findById(resource.slice(7))
+
+    const resolvedThreadId = resource.startsWith('thread/')
+      ? resource.slice('thread/'.length).trim()
+      : await isThreadId(resource)
+        ? resource
+        : null
+
+    if (resolvedThreadId !== null) {
+      const thread = await db.thread.findById(resolvedThreadId)
       if (!thread)
         throw new Error('话题不存在')
-      if (identity.role === 'worker' && !allowedThreads.has(thread.id))
-        throw new Error('Worker 只能读取本任务来源')
+      assertRoleCanReadThread(identity.role, thread, allowedThreads)
       await markThread(exec, thread.id)
-      items = [thread]
-      nextResource = thread.kind !== 'ci' ? thread.url : null
+
+      const targetView = view ?? 'messages'
+      if (targetView === 'message' || targetView === 'parent' || targetView === 'root' || targetView === 'around')
+        throw new Error('读取话题 thread/<id> 时 view 仅支持 messages 或 meta；查看单条/引用/周边消息请传 trigger/<triggerId>')
+
+      if (targetView === 'meta' || thread.kind === 'ci') {
+        assertNoChatOnlyOptions(args, thread.kind === 'ci' ? 'CI 话题' : 'thread/<id> 的 meta 视图')
+        const items = [thread].slice(offset, offset + limit)
+        const nextResource = thread.kind === 'issue' || thread.kind === 'pull' ? thread.url : null
+        if (thread.kind === 'ci' && targetView === 'messages')
+          return JSON.stringify({ thread, items, next_offset: null, next_resource: null })
+        return JSON.stringify({ items, next_offset: null, next_resource: nextResource })
+      }
+
+      if (thread.kind === 'chat' && isChatChannelId(thread.channelId)) {
+        const chatChannel = chat.getChannel(thread.channelId)
+        if (!chatChannel)
+          throw new Error(`聊天渠道 ${thread.channelId} 不可用`)
+        const result = await chatChannel.readThread(thread.id, offset, limit, exec.signal, chatReadOptions)
+        return JSON.stringify({ thread, ...result })
+      }
+
+      if ((thread.channelId === 'github' || thread.channelId === 'gitlab') && thread.url) {
+        assertNoChatOnlyOptions(args, 'GitHub/GitLab 话题')
+        const adapter = thread.channelId === 'gitlab' ? gitlab : github
+        const normalized = await adapter.normalize(thread.url)
+        const result = await adapter.read(normalized, offset, limit, exec.signal)
+        return JSON.stringify({ thread, ...result })
+      }
+
+      const items = [thread].slice(offset, offset + limit)
+      return JSON.stringify({ thread, items, next_offset: null, next_resource: null })
     }
-    else if (await isThreadId(resource)) {
-      const thread = (await db.thread.findById(resource))!
-      if (identity.role === 'worker' && !allowedThreads.has(thread.id))
-        throw new Error('Worker 只能读取本任务来源')
-      await markThread(exec, thread.id)
-      items = [thread]
-      nextResource = thread.kind !== 'ci' ? thread.url : null
-    }
-    else if (resource.startsWith('ticket/')) {
-      const ticket = await db.ticket.findById(resource.slice(7))
+
+    if (resource.startsWith('ticket/')) {
+      if (view !== undefined && view !== 'meta')
+        throw new Error('读取 ticket/<id> 不支持该 view，请省略或传 meta；读取正文请跟进返回的 thread/<id>')
+      assertNoChatOnlyOptions(args, 'ticket/<id>')
+
+      const ticketId = resource.slice('ticket/'.length).trim()
+      const ticket = await db.ticket.findById(ticketId)
       if (!ticket)
         throw new Error('工单不存在')
-      if (identity.role === 'worker' && ticket.id !== identity.ticketId)
-        throw new Error('Worker 只能读取本任务来源')
-      const threads = await db.ticketThread.listByTicket(ticket.id)
-      for (const link of threads) await markThread(exec, link.threadId)
-      items = [ticket, ...threads.map(link => ({ resource: `thread/${link.threadId}` }))]
+
+      const ticketLinks = await db.ticketThread.listByTicket(ticket.id)
+      const accessibleLinks = await filterTicketThreadsForRole(
+        identity.role,
+        identity.ticketId,
+        ticket.id,
+        ticketLinks,
+        allowedThreads,
+      )
+      for (const link of accessibleLinks)
+        await markThread(exec, link.threadId)
+
+      const items = [ticket, ...accessibleLinks.map(link => ({ resource: `thread/${link.threadId}` }))]
+      const page = items.slice(offset, offset + limit)
+      return JSON.stringify({
+        items: page,
+        next_offset: offset + page.length < items.length ? offset + page.length : null,
+        next_resource: null,
+      })
     }
-    else {
-      const isGitHub = resource.startsWith('github:') || (() => {
-        try {
-          const url = new URL(resource)
-          return url.origin === 'https://github.com' && !url.username && !url.password
-        }
-        catch { return false }
-      })()
-      const isGitLab = !isGitHub && await gitlab.readable(resource)
-      if (!isGitHub && !isGitLab)
-        throw new Error('不支持的渠道资源')
-      const adapter = isGitLab ? gitlab : github
-      const target = await adapter.normalize(resource)
-      if (identity.role === 'worker') {
-        const threads = await Promise.all(links.map(link => db.thread.findById(link.threadId)))
-        let allowed = false
-        for (const thread of threads) {
-          if (!thread?.url || thread.channelId !== (isGitLab ? 'gitlab' : 'github') || (identity.projectId && thread.projectId && thread.projectId !== identity.projectId))
-            continue
-          if (await adapter.readable(thread.url) && await adapter.normalize(thread.url) === target)
-            allowed = true
-        }
-        if (!allowed)
-          throw new Error('Worker 只能读取本任务来源')
-      }
-      // 读的是渠道原文，同样算作「已看过这个话题」。
+
+    const gitResource = resource.startsWith('github/') ? `https://github.com/${resource.slice(7)}` : resource
+    const isGitHub = gitResource.startsWith('github:') || (() => {
       try {
-        const matched = await db.thread.findByRef(isGitLab ? 'gitlab' : 'github', resource.replace(/^https?:\/\/[^/]+\//, '').replace(/\/pull\//, ':').replace(/\/issues\//, ':'))
-        if (matched)
-          await markThread(exec, matched.id)
+        const url = new URL(gitResource)
+        return url.origin === 'https://github.com' && !url.username && !url.password
       }
-      catch {}
-      return JSON.stringify(await adapter.read(target, offset, limit))
+      catch { return false }
+    })()
+    const isGitLab = !isGitHub && await gitlab.readable(gitResource)
+    if (!isGitHub && !isGitLab)
+      throw new Error('不支持的渠道资源（支持 thread/<id>、trigger/<id>、ticket/<id> 以及 GitHub/GitLab 地址）')
+
+    if (view !== undefined && view !== 'messages')
+      throw new Error('读取外部 GitHub/GitLab 地址时 view 仅支持 messages 或省略')
+    assertNoChatOnlyOptions(args, 'GitHub/GitLab 资源')
+
+    const adapter = isGitLab ? gitlab : github
+    const target = await adapter.normalize(gitResource)
+    try {
+      const matched = await db.thread.findByRef(
+        isGitLab ? 'gitlab' : 'github',
+        gitResource.replace(/^https?:\/\/[^/]+\//, '').replace(/\/pull\//, ':').replace(/\/issues\//, ':'),
+      )
+      if (matched)
+        await markThread(exec, matched.id)
     }
-    const page = items.slice(offset, offset + limit)
-    return JSON.stringify({ items: page, next_offset: offset + page.length < items.length ? offset + page.length : null, next_resource: nextResource })
+    catch {}
+    return JSON.stringify(await adapter.read(target, offset, limit, exec.signal))
   },
 })
 
 export const reply_channel = defineTool({
   name: 'reply_channel',
-  description: '按触发在对应渠道发言。锚点是 triggerId，不用猜发到哪。排队成功不等于送达。',
+  description: '按触发在对应渠道发言。仅主编排（main）与项目编排（project）可调用；锚点是 triggerId，排队成功不等于送达。',
   parameters: {
     triggerId: {
       type: 'string',
@@ -140,35 +270,33 @@ export const reply_channel = defineTool({
     const identity = await session.resolve(exec.agent?.session.id ?? '')
     if (!identity)
       throw new Error('当前会话没有 Supermesh 身份')
+    if (identity.role !== 'main' && identity.role !== 'project')
+      throw new Error('仅主编排或项目编排可调用')
+
     const trigger = await db.trigger.findById(args.triggerId)
     if (!trigger)
       throw new Error('触发不存在')
     const thread = await db.thread.findById(trigger.threadId)
-    if (!thread || thread.kind === 'ci' || !thread.url)
+    if (!thread || thread.kind === 'ci' || (thread.kind !== 'chat' && !thread.url))
       throw new Error('该触发没有可回复地址')
-    // 先读后写（照官方 observe/requirePresent）：没读过这个话题就不许回复。
+
     requireObserved(exec, thread.id, 'reply')
-    if (identity.role === 'worker') {
-      if (!identity.ticketId || !(await db.ticketThread.listByTicket(identity.ticketId)).some(row => row.threadId === thread.id))
-        throw new Error('Worker 只能回复本任务来源')
-      await db.ticket.requireOpen(identity.ticketId)
-    }
+
     if (identity.role === 'project' && thread.projectId !== identity.projectId) {
       const tickets = await Promise.all((await db.ticketThread.listByThread(thread.id)).map(link => db.ticket.findById(link.ticketId)))
       if (!tickets.some(ticket => ticket?.projectId === identity.projectId))
         throw new Error('触发不属于当前项目')
     }
-    // 一条话题上同一次事件只由一个人发声。
-    // 「读过没有」只能证明它看过上下文，挡不住三个角色各自看过后各说一遍 ——
-    // 真正的判据是这条话题上已经有谁就同一个 trigger 说过话。
-    // 提问不算占位：escalate 出去的提问还在等人回答，后面的交付结论必须能发出来。
+
     if (await db.inbox.repliedByOther(thread.id, trigger.id, identity.role))
       return JSON.stringify({ status: 'suppressed', reason: 'another_role_already_replied' })
-    // 没 @ bot、也不是已订阅话题上的跟进：这条消息不是在跟 bot 说话，发言就是自作主张。
-    const subscribed = (await db.ticketThread.listTicketIds(thread.id)).length > 0
-    if (!addressedToBot({ mentioned: Boolean(trigger.mentioned), subscribed }))
+
+    const subscribed = await isThreadSubscribedForTrigger(thread.id, trigger.at)
+    if (!addressedToBot({ mentioned: Boolean(trigger.mentioned), subscribed })) {
+      if (thread.kind === 'chat')
+        throw new Error('这条群聊消息没有 @ bot，也没有对应建单订阅，不能直接对外发言：若需人工确认建单请调用 ask_user（附 triggerId 与 approval），无需跟进则保持静默并结束邮件')
       throw new Error('这条消息没有 @ bot，也不是已订阅话题上的跟进：只做分诊记录，不对外发言')
-    const ticketId = identity.ticketId ?? null
+    }
 
     const row = await db.inbox.enqueue({
       id: replyKey(trigger.id, args.text),
@@ -177,10 +305,10 @@ export const reply_channel = defineTool({
       kind: 'notice',
       projectId: identity.projectId ?? thread.projectId,
       supervisorId: identity.supervisorId ?? null,
-      workerId: identity.workerId ?? null,
+      workerId: null,
       triggerId: trigger.id,
       threadId: thread.id,
-      ticketId,
+      ticketId: null,
       message: args.text,
     })
 

@@ -1,0 +1,275 @@
+import type { ChatChannelId, ChatObserverConfig, ChatTriggerPolicy } from '@/types/chat'
+import { now } from '@/channel/_shared/primitives'
+import { db } from '@/database'
+
+const BUFFER_KEY_PREFIX = 'passive_buffer:'
+const DEFAULT_MAX_BUFFER_SIZE = 200
+
+export interface BufferedChatMessage {
+  messageId: string
+  senderId: string
+  senderName: string
+  text: string
+  createdAt: string
+  rootId?: string
+  replyToMessageId?: string
+  imagePaths?: string[]
+}
+
+export interface PassiveGroupBufferState {
+  chatId: string
+  chatTitle?: string
+  firstAtMs: number
+  lastAtMs: number
+  anchorMessageId: string
+  anchorRootId?: string
+  messages: BufferedChatMessage[]
+}
+
+export interface BufferReadinessPolicy {
+  passiveIntervalSeconds: number
+  passiveMessageCount: number
+  observer?: Partial<Pick<ChatObserverConfig, 'quietSeconds' | 'forceMessageCount' | 'forceWaitSeconds'>>
+  quietSeconds?: number
+  forceMessageCount?: number
+  forceWaitSeconds?: number
+}
+
+export type BufferReadinessReason
+  = | 'empty'
+    | 'below_threshold'
+    | 'quiet_debounce'
+    | 'count'
+    | 'interval'
+    | 'force_count'
+    | 'force_wait'
+
+export interface BufferReadiness {
+  ready: boolean
+  forced: boolean
+  reason: BufferReadinessReason
+}
+
+function parseAtMs(iso: string): number {
+  const parsed = Date.parse(iso)
+  return Number.isFinite(parsed) ? parsed : Date.now()
+}
+
+export function appendBufferedMessage(
+  state: PassiveGroupBufferState | undefined,
+  message: BufferedChatMessage,
+  options?: { chatTitle?: string, maxBufferSize?: number },
+): PassiveGroupBufferState {
+  const maxSize = options?.maxBufferSize ?? DEFAULT_MAX_BUFFER_SIZE
+  const msgMs = parseAtMs(message.createdAt)
+
+  if (!state || state.messages.length === 0) {
+    return {
+      chatId: state?.chatId ?? '',
+      ...(options?.chatTitle || state?.chatTitle ? { chatTitle: options?.chatTitle ?? state?.chatTitle } : {}),
+      firstAtMs: msgMs,
+      lastAtMs: msgMs,
+      anchorMessageId: message.messageId,
+      ...(message.rootId ? { anchorRootId: message.rootId } : {}),
+      messages: [message],
+    }
+  }
+
+  if (state.messages.some(existing => existing.messageId === message.messageId)) {
+    return {
+      ...state,
+      ...(options?.chatTitle ? { chatTitle: options.chatTitle } : {}),
+    }
+  }
+
+  const nextMessages = [...state.messages, message]
+  const trimmed = nextMessages.length > maxSize ? nextMessages.slice(nextMessages.length - maxSize) : nextMessages
+  return {
+    chatId: state.chatId,
+    ...(options?.chatTitle || state.chatTitle ? { chatTitle: options?.chatTitle ?? state.chatTitle } : {}),
+    firstAtMs: state.firstAtMs,
+    lastAtMs: Math.max(state.lastAtMs, msgMs),
+    anchorMessageId: message.messageId,
+    anchorRootId: message.rootId ?? state.anchorRootId,
+    messages: trimmed,
+  }
+}
+
+export function isBufferDue(
+  state: PassiveGroupBufferState | undefined,
+  policy: Pick<ChatTriggerPolicy, 'passiveIntervalSeconds' | 'passiveMessageCount'>,
+  nowMs = Date.now(),
+): boolean {
+  if (!state || state.messages.length === 0)
+    return false
+  return (
+    (policy.passiveMessageCount > 0 && state.messages.length >= policy.passiveMessageCount)
+    || (policy.passiveIntervalSeconds > 0 && nowMs - state.firstAtMs >= policy.passiveIntervalSeconds * 1000)
+  )
+}
+
+export function evaluateBufferReadiness(
+  state: PassiveGroupBufferState | undefined,
+  policy: BufferReadinessPolicy,
+  nowMs = Date.now(),
+): BufferReadiness {
+  if (!state || state.messages.length === 0)
+    return { ready: false, forced: false, reason: 'empty' }
+
+  const count = state.messages.length
+  const quietSeconds = policy.observer?.quietSeconds ?? policy.quietSeconds ?? 0
+  const forceMessageCount = policy.observer?.forceMessageCount ?? policy.forceMessageCount ?? 0
+  const forceWaitSeconds = policy.observer?.forceWaitSeconds ?? policy.forceWaitSeconds ?? 0
+
+  if (forceMessageCount > 0 && count >= forceMessageCount)
+    return { ready: true, forced: true, reason: 'force_count' }
+
+  const countEligible = policy.passiveMessageCount > 0 && count >= policy.passiveMessageCount
+  const intervalEligible = policy.passiveIntervalSeconds > 0 && nowMs - state.firstAtMs >= policy.passiveIntervalSeconds * 1000
+  if (!countEligible && !intervalEligible)
+    return { ready: false, forced: false, reason: 'below_threshold' }
+
+  if (forceWaitSeconds > 0) {
+    const forceWaitMs = countEligible
+      ? forceWaitSeconds * 1000
+      : Math.max(policy.passiveIntervalSeconds, forceWaitSeconds) * 1000
+    if (nowMs - state.firstAtMs >= forceWaitMs)
+      return { ready: true, forced: true, reason: 'force_wait' }
+  }
+
+  if (quietSeconds > 0 && nowMs - state.lastAtMs < quietSeconds * 1000)
+    return { ready: false, forced: false, reason: 'quiet_debounce' }
+
+  return {
+    ready: true,
+    forced: false,
+    reason: countEligible ? 'count' : 'interval',
+  }
+}
+
+export function removeSnapshotMessages(
+  state: PassiveGroupBufferState,
+  consumedMessageIds: Iterable<string>,
+): PassiveGroupBufferState {
+  const consumed = consumedMessageIds instanceof Set
+    ? consumedMessageIds
+    : new Set(consumedMessageIds)
+  const remaining = state.messages.filter(item => !consumed.has(item.messageId))
+  if (remaining.length === 0) {
+    return {
+      chatId: state.chatId,
+      ...(state.chatTitle ? { chatTitle: state.chatTitle } : {}),
+      firstAtMs: 0,
+      lastAtMs: 0,
+      anchorMessageId: '',
+      messages: [],
+    }
+  }
+
+  let firstAtMs = Number.POSITIVE_INFINITY
+  let lastAtMs = Number.NEGATIVE_INFINITY
+  let anchorRootId: string | undefined
+  for (const item of remaining) {
+    const ms = parseAtMs(item.createdAt)
+    if (ms < firstAtMs)
+      firstAtMs = ms
+    if (ms > lastAtMs)
+      lastAtMs = ms
+    if (item.rootId)
+      anchorRootId = item.rootId
+  }
+  const lastMsg = remaining.at(-1)!
+  return {
+    chatId: state.chatId,
+    ...(state.chatTitle ? { chatTitle: state.chatTitle } : {}),
+    firstAtMs,
+    lastAtMs,
+    anchorMessageId: lastMsg.messageId,
+    ...(anchorRootId ? { anchorRootId } : {}),
+    messages: remaining,
+  }
+}
+
+export function formatPassiveBatchText(state: PassiveGroupBufferState): string {
+  const header = state.chatTitle
+    ? `[群聊被动聚合：${state.chatTitle} (${state.chatId})，共 ${state.messages.length} 条消息]`
+    : `[群聊被动聚合：${state.chatId}，共 ${state.messages.length} 条消息]`
+
+  const lines = state.messages.map((item) => {
+    const actor = item.senderName && item.senderName !== item.senderId
+      ? `${item.senderName} (${item.senderId})`
+      : item.senderId
+    const parts: string[] = []
+    if (item.text.trim())
+      parts.push(`[${item.createdAt}] ${actor}: ${item.text.trim()}`)
+    else
+      parts.push(`[${item.createdAt}] ${actor}:`)
+    if (item.imagePaths?.length) {
+      for (const path of item.imagePaths)
+        parts.push(`[图片附件: ${path}]`)
+    }
+    return parts.join('\n')
+  })
+
+  return [header, ...lines].join('\n')
+}
+
+function parseStoredBuffer(raw: string, fallbackChatId: string): PassiveGroupBufferState | undefined {
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+      return undefined
+    const obj = parsed as Record<string, unknown>
+    if (!Array.isArray(obj.messages) || typeof obj.firstAtMs !== 'number' || typeof obj.anchorMessageId !== 'string')
+      return undefined
+    return {
+      chatId: typeof obj.chatId === 'string' && obj.chatId ? obj.chatId : fallbackChatId,
+      ...(typeof obj.chatTitle === 'string' && obj.chatTitle ? { chatTitle: obj.chatTitle } : {}),
+      firstAtMs: obj.firstAtMs,
+      lastAtMs: typeof obj.lastAtMs === 'number' ? obj.lastAtMs : obj.firstAtMs,
+      anchorMessageId: obj.anchorMessageId,
+      ...(typeof obj.anchorRootId === 'string' && obj.anchorRootId ? { anchorRootId: obj.anchorRootId } : {}),
+      messages: obj.messages as BufferedChatMessage[],
+    }
+  }
+  catch {
+    return undefined
+  }
+}
+
+export async function readPassiveBuffer(
+  channelId: ChatChannelId,
+  chatId: string,
+): Promise<PassiveGroupBufferState | undefined> {
+  const row = await db.sourceState.find(channelId, `${BUFFER_KEY_PREFIX}${chatId}`)
+  if (!row)
+    return undefined
+  return parseStoredBuffer(row.value, chatId)
+}
+
+export async function writePassiveBuffer(
+  channelId: ChatChannelId,
+  chatId: string,
+  state: PassiveGroupBufferState,
+): Promise<void> {
+  const normalized: PassiveGroupBufferState = { ...state, chatId }
+  await db.sourceState.set(channelId, `${BUFFER_KEY_PREFIX}${chatId}`, JSON.stringify(normalized), now())
+}
+
+export async function clearPassiveBuffer(channelId: ChatChannelId, chatId: string): Promise<void> {
+  await db.sourceState.remove(channelId, `${BUFFER_KEY_PREFIX}${chatId}`)
+}
+
+export async function listBufferedChats(channelId: ChatChannelId): Promise<PassiveGroupBufferState[]> {
+  const rows = await db.sourceState.listByChannel(channelId)
+  const result: PassiveGroupBufferState[] = []
+  for (const row of rows) {
+    if (!row.name.startsWith(BUFFER_KEY_PREFIX))
+      continue
+    const chatId = row.name.slice(BUFFER_KEY_PREFIX.length)
+    const parsed = parseStoredBuffer(row.value, chatId)
+    if (parsed && parsed.messages.length > 0)
+      result.push(parsed)
+  }
+  return result
+}

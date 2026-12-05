@@ -6,8 +6,8 @@ export default defineHandler(async (event): Promise<ChannelAuthentication> => {
   const id = getRouterParam(event, 'id')
   if (!id)
     throw new HTTPError({ status: 400, message: 'invalid_channel' })
-  const body = await readBody<ChannelAuthenticationRequest>(event)
-  if (body !== undefined && (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => key !== 'host') || (body.host !== undefined && typeof body.host !== 'string')))
+  const body = await readBody<ChannelAuthenticationRequest>(event).catch(() => undefined)
+  if (body !== undefined && body !== null && (typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => key !== 'host') || (body.host !== undefined && typeof body.host !== 'string')))
     throw new HTTPError({ status: 400, message: 'invalid_authentication' })
   try {
     return await devops.start(id, body?.host)

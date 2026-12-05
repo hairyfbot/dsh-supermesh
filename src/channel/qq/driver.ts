@@ -1,0 +1,541 @@
+import type { MessageResponse, ReplyTarget } from '@tencent-connect/qqbot-nodejs'
+import type {
+  ChatBotProfile,
+  ChatCredentials,
+  ChatDriver,
+  ChatDriverHandle,
+  ChatDriverHooks,
+  ChatDriverStatus,
+  ChatInboundMessage,
+  ChatOutboundRequest,
+  ChatOutboundResult,
+} from '@/channel/chat/types'
+import type { ChatCapability } from '@/types/chat'
+import process from 'node:process'
+import {
+  ApiError,
+  contentSanitizer,
+  errorHandler,
+  MemoryRefIndexStore,
+  messageFilter,
+  MsgType,
+  QQBot,
+  quoteRef,
+} from '@tencent-connect/qqbot-nodejs'
+import {
+  buildQqApprovalKeyboard,
+  formatQqApprovalFallbackText,
+  formatQqApprovalMarkdown,
+  parseQqInteractionAction,
+} from './keyboard'
+import { normalizeQqMessage } from './normalize'
+import { MsgIdCache, ReplyLimiter, resolveReplyTarget } from './reply-budget'
+
+const OWN_MESSAGE_ID_LIMIT = 256
+const TOKEN_TIMEOUT_MS = 10_000
+const CONNECT_READY_TIMEOUT_MS = 30_000
+const DEFAULT_TOKEN_BASE_URL = 'https://bots.qq.com'
+
+const QQ_CAPABILITIES: readonly ChatCapability[] = [
+  'text',
+  'mention',
+  'quote',
+  'inline_keyboard',
+  'image_attachment',
+  'qr_bind',
+]
+
+const QQ_GONE_CODES = new Set([304003, 304004, 40034101, 40034102])
+
+const msgIdCache = new MsgIdCache()
+const replyLimiter = new ReplyLimiter()
+const ownMessageIds = new Set<string>()
+const refStore = new MemoryRefIndexStore(500)
+
+function addOwnMessageId(id: string | undefined): void {
+  const trimmed = id?.trim()
+  if (!trimmed || ownMessageIds.has(trimmed))
+    return
+  ownMessageIds.add(trimmed)
+  while (ownMessageIds.size > OWN_MESSAGE_ID_LIMIT) {
+    const oldest = ownMessageIds.keys().next().value
+    if (oldest === undefined)
+      break
+    ownMessageIds.delete(oldest)
+  }
+}
+
+interface ActiveBotRuntime {
+  appId: string
+  appSecret: string
+  domain: string
+  bot: QQBot
+}
+
+let activeRuntime: ActiveBotRuntime | null = null
+
+function resolveBaseUrls(credentials: ChatCredentials): { baseUrl?: string, tokenBaseUrl: string } {
+  const customDomain = credentials.domain?.trim().replace(/\/+$/, '')
+  const envBaseUrl = process.env.QQBOT_BASE_URL?.trim().replace(/\/+$/, '')
+  const envTokenBaseUrl = process.env.QQBOT_TOKEN_BASE_URL?.trim().replace(/\/+$/, '')
+  const baseUrl = customDomain || envBaseUrl || undefined
+  const tokenBaseUrl = envTokenBaseUrl || DEFAULT_TOKEN_BASE_URL
+  return {
+    ...(baseUrl ? { baseUrl } : {}),
+    tokenBaseUrl,
+  }
+}
+
+function createBotInstance(credentials: ChatCredentials): QQBot {
+  const appId = credentials.appId.trim()
+  const appSecret = credentials.appSecret.trim()
+  const { baseUrl, tokenBaseUrl } = resolveBaseUrls(credentials)
+  return new QQBot({
+    appId,
+    appSecret,
+    transport: 'websocket',
+    tokenPrefetch: 'sync',
+    markdownSupport: false,
+    ...(baseUrl ? { baseUrl } : {}),
+    tokenBaseUrl,
+  })
+}
+
+function getBotForSend(credentials: ChatCredentials): QQBot {
+  const appId = credentials.appId.trim()
+  const appSecret = credentials.appSecret.trim()
+  const domain = credentials.domain?.trim() ?? ''
+  if (
+    activeRuntime
+    && activeRuntime.appId === appId
+    && activeRuntime.appSecret === appSecret
+    && activeRuntime.domain === domain
+  ) {
+    return activeRuntime.bot
+  }
+  return createBotInstance(credentials)
+}
+
+export function isQqGoneError(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    if (error.httpStatus === 404)
+      return true
+    if (error.bizCode !== undefined && QQ_GONE_CODES.has(error.bizCode))
+      return true
+  }
+  const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase()
+  return message.includes('robot not in group')
+    || message.includes('not in group')
+    || message.includes('机器人不在群')
+    || message.includes('群不存在')
+}
+
+function shouldFallbackApprovalToText(error: unknown): boolean {
+  if (isQqGoneError(error))
+    return false
+  if (error instanceof ApiError) {
+    if (error.httpStatus === 0 || error.httpStatus === 401 || error.httpStatus === 429 || error.httpStatus >= 502)
+      return false
+    return true
+  }
+  const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase()
+  return message.includes('markdown')
+    || message.includes('keyboard')
+    || message.includes('template')
+    || message.includes('permission')
+    || message.includes('msg_type')
+}
+
+function recordOutboundMessage(res: MessageResponse, appId: string, content: string): void {
+  const remoteId = res.id?.trim()
+  const refIdx = res.ext_info?.ref_idx?.trim()
+  addOwnMessageId(remoteId)
+  addOwnMessageId(refIdx)
+
+  const timestamp = typeof res.timestamp === 'number'
+    ? new Date(res.timestamp * 1000).toISOString()
+    : (typeof res.timestamp === 'string' && res.timestamp ? res.timestamp : new Date().toISOString())
+
+  if (remoteId) {
+    refStore.set(remoteId, {
+      messageId: remoteId,
+      senderId: appId,
+      senderName: 'QQ Bot',
+      content: content.slice(0, 200),
+      timestamp,
+      isBot: true,
+    })
+  }
+  if (refIdx) {
+    refStore.set(refIdx, {
+      messageId: remoteId || refIdx,
+      senderId: appId,
+      senderName: 'QQ Bot',
+      content: content.slice(0, 200),
+      timestamp,
+      isBot: true,
+    })
+  }
+}
+
+function toSdkReplyTarget(resolved: ReturnType<typeof resolveReplyTarget>): {
+  target: ReplyTarget
+  extra?: Record<string, unknown>
+} {
+  if (resolved.mode === 'passive') {
+    return {
+      target: {
+        scope: resolved.scope,
+        targetId: resolved.targetId,
+        ...(resolved.msgId ? { msgId: resolved.msgId } : {}),
+        ...(resolved.eventId ? { eventId: resolved.eventId } : {}),
+      },
+      extra: { msg_seq: resolved.msgSeq },
+    }
+  }
+  return {
+    target: {
+      scope: resolved.scope,
+      targetId: resolved.targetId,
+    },
+  }
+}
+
+async function sendWithBot(
+  bot: QQBot,
+  appId: string,
+  request: ChatOutboundRequest,
+  signal?: AbortSignal,
+): Promise<ChatOutboundResult> {
+  signal?.throwIfAborted()
+  const qqScope = request.scope === 'direct' ? 'c2c' : 'group'
+  const resolved = resolveReplyTarget({
+    scope: qqScope,
+    targetId: request.chatId,
+    explicitMsgId: request.replyToMessageId,
+    cache: msgIdCache,
+    limiter: replyLimiter,
+  })
+  const { target, extra } = toSdkReplyTarget(resolved)
+
+  if (request.kind === 'approval' && request.approval) {
+    const markdownContent = formatQqApprovalMarkdown(request.approval, request.rawMessage || request.text)
+    const keyboard = buildQqApprovalKeyboard(request.approval)
+    try {
+      const response = await bot.send({
+        target,
+        msgType: MsgType.MARKDOWN,
+        markdown: { content: markdownContent },
+        keyboard,
+        ...(extra ? { extra } : {}),
+      })
+      recordOutboundMessage(response, appId, markdownContent)
+      return { remoteId: response.id }
+    }
+    catch (error) {
+      signal?.throwIfAborted()
+      if (!shouldFallbackApprovalToText(error))
+        throw error
+
+      const fallbackText = formatQqApprovalFallbackText(request.approval, request.rawMessage || request.text)
+      const retryResolved = resolveReplyTarget({
+        scope: qqScope,
+        targetId: request.chatId,
+        explicitMsgId: resolved.mode === 'passive' && resolved.kind === 'msg' ? resolved.id : request.replyToMessageId,
+        cache: msgIdCache,
+        limiter: replyLimiter,
+      })
+      const retry = toSdkReplyTarget(retryResolved)
+      const fallbackResponse = await bot.send({
+        target: retry.target,
+        msgType: MsgType.TEXT,
+        content: fallbackText,
+        ...(retry.extra ? { extra: retry.extra } : {}),
+      })
+      recordOutboundMessage(fallbackResponse, appId, fallbackText)
+      return {
+        remoteId: fallbackResponse.id,
+        usedFallback: true,
+      }
+    }
+  }
+
+  const response = await bot.send({
+    target,
+    msgType: MsgType.TEXT,
+    content: request.text,
+    ...(extra ? { extra } : {}),
+  })
+  recordOutboundMessage(response, appId, request.text)
+  return { remoteId: response.id }
+}
+
+function readReadyBotName(data: unknown): string | undefined {
+  if (!data || typeof data !== 'object')
+    return undefined
+  const user = (data as Record<string, unknown>).user
+  if (!user || typeof user !== 'object')
+    return undefined
+  const username = (user as Record<string, unknown>).username
+  return typeof username === 'string' && username.trim() ? username.trim() : undefined
+}
+
+export const qqDriver: ChatDriver = {
+  id: 'qq',
+  name: 'QQ',
+  capabilities: QQ_CAPABILITIES,
+
+  async probe(credentials: ChatCredentials, signal?: AbortSignal): Promise<ChatBotProfile> {
+    const appId = credentials.appId?.trim()
+    const appSecret = credentials.appSecret?.trim()
+    if (!appId || !appSecret)
+      throw new Error('QQ Bot AppID and AppSecret are required')
+
+    const { tokenBaseUrl } = resolveBaseUrls(credentials)
+    const timeoutSignal = AbortSignal.timeout(TOKEN_TIMEOUT_MS)
+    const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal
+
+    const response = await fetch(`${tokenBaseUrl}/app/getAppAccessToken`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        appId,
+        clientSecret: appSecret,
+      }),
+      signal: combinedSignal,
+    })
+
+    const rawText = await response.text()
+    if (!response.ok)
+      throw new Error(`QQ Bot token request failed (HTTP ${response.status})${rawText ? `: ${rawText.slice(0, 200)}` : ''}`)
+
+    let parsed: { access_token?: string, code?: number, message?: string }
+    try {
+      parsed = JSON.parse(rawText) as { access_token?: string, code?: number, message?: string }
+    }
+    catch {
+      throw new Error('QQ Bot token endpoint returned invalid JSON')
+    }
+
+    if (!parsed.access_token)
+      throw new Error(`Invalid QQ Bot credentials${parsed.message ? `: ${parsed.message}` : ''}`)
+
+    return {
+      botId: appId,
+      botName: 'QQ Bot',
+    }
+  },
+
+  async connect(credentials: ChatCredentials, hooks: ChatDriverHooks, signal?: AbortSignal): Promise<ChatDriverHandle> {
+    signal?.throwIfAborted()
+    const appId = credentials.appId.trim()
+    const appSecret = credentials.appSecret.trim()
+    if (!appId || !appSecret)
+      throw new Error('QQ Bot AppID and AppSecret are required')
+
+    const bot = createBotInstance(credentials)
+    const lifecycleController = new AbortController()
+    let stopped = false
+
+    let statusState: ChatDriverStatus = {
+      status: 'connecting',
+      botId: appId,
+      botName: 'QQ Bot',
+      lastError: null,
+    }
+
+    const emitStatus = (patch: Partial<ChatDriverStatus>): void => {
+      statusState = { ...statusState, ...patch }
+      hooks.onStatusChange({ ...statusState })
+    }
+
+    // Swallow errorHandler auto-reply text so internal plugin errors never leak into ambient QQ group chats.
+    bot.use(errorHandler({ format: () => '' }))
+    bot.use(messageFilter({ skipSelfEcho: true }))
+    bot.use(contentSanitizer({ parseFaceTags: true }))
+    bot.use(quoteRef({ store: refStore, maxSize: 500, preferMsgElements: true }))
+
+    bot.on('message', async (mCtx) => {
+      const msgId = mCtx.replyTarget.msgId ?? mCtx.message.messageId
+      if (msgId && mCtx.replyTarget.targetId)
+        msgIdCache.recordMessage(mCtx.replyTarget.scope, mCtx.replyTarget.targetId, msgId)
+
+      const normalized = normalizeQqMessage(mCtx, {
+        ownMessageIds,
+        refStore,
+        botAppId: appId,
+      })
+      if (!normalized)
+        return
+      await hooks.onMessage(normalized)
+    })
+
+    bot.on('interaction', async (iCtx, event) => {
+      const qqScope = event.scene === 'group' || Boolean(event.group_openid) ? 'group' : 'c2c'
+      const targetId = qqScope === 'group' ? (event.group_openid ?? event.user_openid) : event.user_openid
+      const passiveEventId = iCtx.eventId || `INTERACTION_CREATE:${event.id}`
+      if (targetId && passiveEventId)
+        msgIdCache.recordEvent(qqScope, targetId, passiveEventId)
+
+      const action = parseQqInteractionAction(event)
+      if (!action) {
+        await bot.acknowledgeInteraction(event.id, 3).catch(() => undefined)
+        return
+      }
+
+      try {
+        const result = await hooks.onInteraction(action)
+        await bot.acknowledgeInteraction(event.id, result.ok ? 0 : 3).catch(() => undefined)
+      }
+      catch {
+        await bot.acknowledgeInteraction(event.id, 3).catch(() => undefined)
+      }
+    })
+
+    let resolveReady: (() => void) | null = null
+    let rejectReady: ((err: Error) => void) | null = null
+    const readyPromise = new Promise<void>((resolve, reject) => {
+      resolveReady = resolve
+      rejectReady = reject
+    })
+
+    bot.on('ready', (data) => {
+      if (stopped)
+        return
+      const readyName = readReadyBotName(data)
+      emitStatus({
+        status: 'connected',
+        botId: appId,
+        botName: readyName ?? statusState.botName ?? 'QQ Bot',
+        lastConnectedAt: new Date().toISOString(),
+        lastError: null,
+      })
+      resolveReady?.()
+      resolveReady = null
+      rejectReady = null
+    })
+
+    bot.on('resumed', () => {
+      if (stopped)
+        return
+      emitStatus({
+        status: 'connected',
+        lastConnectedAt: new Date().toISOString(),
+        lastError: null,
+      })
+      resolveReady?.()
+      resolveReady = null
+      rejectReady = null
+    })
+
+    bot.on('disconnected', (event) => {
+      if (stopped)
+        return
+      const detail = event.reason || `Gateway closed (${event.code})`
+      emitStatus({
+        status: event.willReconnect ? 'connecting' : 'error',
+        lastError: detail,
+      })
+    })
+
+    bot.on('error', (err) => {
+      if (stopped)
+        return
+      statusState = { ...statusState, lastError: err.message }
+      if (statusState.status !== 'connected')
+        hooks.onStatusChange({ ...statusState })
+    })
+
+    const onExternalAbort = (): void => {
+      lifecycleController.abort(signal?.reason)
+      rejectReady?.(signal?.reason instanceof Error ? signal.reason : new Error('QQ Bot connection aborted'))
+      resolveReady = null
+      rejectReady = null
+    }
+    signal?.addEventListener('abort', onExternalAbort, { once: true })
+
+    const runPromise = bot.start(lifecycleController.signal)
+    runPromise.catch((error: unknown) => {
+      if (stopped)
+        return
+      const err = error instanceof Error ? error : new Error(String(error))
+      if (rejectReady) {
+        rejectReady(err)
+        resolveReady = null
+        rejectReady = null
+        return
+      }
+      emitStatus({
+        status: 'error',
+        lastError: err.message,
+      })
+    })
+
+    const stopBot = async (): Promise<void> => {
+      if (stopped)
+        return
+      stopped = true
+      signal?.removeEventListener('abort', onExternalAbort)
+      if (activeRuntime?.bot === bot)
+        activeRuntime = null
+      lifecycleController.abort()
+      bot.stop()
+      await runPromise.catch(() => undefined)
+      emitStatus({ status: 'disconnected' })
+    }
+
+    let readyTimer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        readyPromise,
+        new Promise<never>((_, reject) => {
+          readyTimer = setTimeout(() => {
+            reject(new Error(statusState.lastError || 'QQ Bot WebSocket gateway connection timed out'))
+          }, CONNECT_READY_TIMEOUT_MS)
+        }),
+      ])
+    }
+    catch (error) {
+      await stopBot()
+      throw error
+    }
+    finally {
+      if (readyTimer !== undefined)
+        clearTimeout(readyTimer)
+    }
+
+    activeRuntime = {
+      appId,
+      appSecret,
+      domain: credentials.domain?.trim() ?? '',
+      bot,
+    }
+
+    return {
+      stop: stopBot,
+      status: () => ({ ...statusState }),
+      send: (request, sendSignal) => sendWithBot(bot, appId, request, sendSignal),
+    }
+  },
+
+  async send(request: ChatOutboundRequest, credentials: ChatCredentials, signal?: AbortSignal): Promise<ChatOutboundResult> {
+    const appId = credentials.appId.trim()
+    const bot = getBotForSend(credentials)
+    return sendWithBot(bot, appId, request, signal)
+  },
+
+  isGoneError: isQqGoneError,
+
+  resolveThreadRef(message: ChatInboundMessage) {
+    const refId = message.scope === 'direct'
+      ? `c2c:${message.senderId}`
+      : `group:${message.chatId}`
+    return {
+      refId,
+      ...(message.chatTitle ? { title: message.chatTitle } : {}),
+      ...(message.url ? { url: message.url } : {}),
+    }
+  },
+}

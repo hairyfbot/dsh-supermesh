@@ -1,0 +1,1715 @@
+import type { Context } from '@deepseek-ai/cordis'
+import type {
+  ChatBotProfile,
+  ChatChannelInstance,
+  ChatChannelObserverRuntimeState,
+  ChatCredentials,
+  ChatDriver,
+  ChatDriverStatus,
+  PassiveGroupBufferState,
+} from '@/channel/chat'
+import type { ChannelView } from '@/service/channel.types'
+import type {
+  ChatChannelObserverRules,
+  ChatChannelOverview,
+  ChatConfigSavePatch,
+  ChatCredentialsSummary,
+  ChatFlushOutcome,
+  ChatGroupObserverSummary,
+  ChatManualObserveResponse,
+  ChatObserverRulesQuery,
+  ChatObserverRulesResult,
+  ChatRoomDetailQuery,
+  ChatRoomDetailResult,
+  ChatRoomListQuery,
+  ChatRoomListResult,
+  ChatRoomLiveState,
+  ChatRoomMessageItem,
+  ChatRoomSummary,
+  UpdateChatObserverCriteriaInput,
+  UpdateChatObserverCriteriaResult,
+} from '@/service/chat.types'
+import type { ChannelAuthentication } from '@/service/devops.types'
+import type {
+  ChatChannelConfig,
+  ChatChannelId,
+  ChatGroupOverride,
+  ChatMessageStatus,
+  ChatObserverCriteria,
+  ChatObserverCriteriaChangeRecord,
+  ChatObserverRunRecord,
+  ChatScope,
+} from '@/types/chat'
+import { randomUUID } from 'node:crypto'
+import { credentialRef } from '@deepseek-ai/dsh-credentials'
+import { getServerContext } from 'dsh-h3/utils'
+import { now } from '@/channel/_shared/primitives'
+import {
+  createChatChannel,
+  createDshLlmObserverEvaluator,
+  evaluateBufferReadiness,
+  extractChatScopeAndId,
+  isChatChannelId,
+  isGroupListened,
+  listArchivedChatIds,
+  listBufferedChats,
+  listChatChannelIds,
+  listChatDrivers,
+  listChatRoomMetas,
+  listRecentObserverRuns,
+  mapDismissedIndices,
+  mergeObserverCriteria,
+  normalizeChatConfig,
+  readChatArchive,
+  readChatRoomMeta,
+  readDismissedRanges,
+  readObserverCriteriaChanges,
+  readObserverRuns,
+  readPassiveBuffer,
+  recordObserverCriteriaChange,
+  registerChatDriver,
+  resolveGroupPolicy,
+} from '@/channel/chat'
+import { feishuDriver } from '@/channel/feishu'
+import { qqDriver, startQqQrBind } from '@/channel/qq'
+import { db } from '@/database'
+import { server } from '@/server'
+import { channel } from '@/service/channel'
+import { inbox } from '@/service/inbox'
+import { storage } from '@/storage'
+import { defineService } from '@/utils/service'
+
+interface ChatAuthSession {
+  view: ChannelAuthentication
+  controller: AbortController
+  stopQr?: () => void
+  finishedAt?: number
+}
+
+const AUTH_RETENTION_MS = 10 * 60_000
+const INITIAL_QR_WAIT_MS = 4_000
+
+const instances = new Map<ChatChannelId, ChatChannelInstance>()
+const configLocks = new Map<ChatChannelId, Promise<void>>()
+const accountLocks = new Map<ChatChannelId, Promise<void>>()
+const authById = new Map<string, ChatAuthSession>()
+const activeAuthByChannel = new Map<ChatChannelId, ChatAuthSession>()
+let booted = false
+
+function ensureBooted(): void {
+  if (booted)
+    return
+  registerChatDriver(feishuDriver)
+  registerChatDriver(qqDriver)
+  for (const driver of listChatDrivers()) {
+    if (!instances.has(driver.id))
+      instances.set(driver.id, buildChannelInstance(driver))
+  }
+  booted = true
+}
+
+function credentialKeys(id: ChatChannelId) {
+  if (id === 'feishu') {
+    return {
+      appId: credentialRef('SUPERMESH_FEISHU_APP_ID'),
+      appSecret: credentialRef('SUPERMESH_FEISHU_APP_SECRET'),
+    }
+  }
+  return {
+    appId: credentialRef('SUPERMESH_QQ_APP_ID'),
+    appSecret: credentialRef('SUPERMESH_QQ_APP_SECRET'),
+  }
+}
+
+function tryCredentials() {
+  try {
+    return getServerContext<Context>(server).credentials
+  }
+  catch {
+    return null
+  }
+}
+
+function requireCredentials() {
+  return getServerContext<Context>(server).credentials
+}
+
+function configStorageKey(id: ChatChannelId): string {
+  return `chat-config:${id}.json`
+}
+
+function serializeConfigWrite<T>(id: ChatChannelId, fn: () => Promise<T>): Promise<T> {
+  const prev = configLocks.get(id) ?? Promise.resolve()
+  const task = prev.then(fn)
+  const barrier = task.then(() => undefined, () => undefined)
+  configLocks.set(id, barrier)
+  return task.finally(() => {
+    if (configLocks.get(id) === barrier)
+      configLocks.delete(id)
+  })
+}
+
+function serializeAccountSync(id: ChatChannelId, fn: () => Promise<void>): Promise<void> {
+  const prev = accountLocks.get(id) ?? Promise.resolve()
+  const task = prev.then(fn, fn)
+  const barrier = task.then(() => undefined, () => undefined)
+  accountLocks.set(id, barrier)
+  return task.finally(() => {
+    if (accountLocks.get(id) === barrier)
+      accountLocks.delete(id)
+  })
+}
+
+async function resolveStoredCredentials(id: ChatChannelId): Promise<ChatCredentials | null> {
+  const creds = tryCredentials()
+  if (!creds)
+    return null
+  const keys = credentialKeys(id)
+  const [appIdRef, appSecretRef, row] = await Promise.all([
+    creds.resolve(keys.appId),
+    creds.resolve(keys.appSecret),
+    db.channel.findById(id),
+  ])
+  const appId = appIdRef?.value?.trim() ?? ''
+  const appSecret = appSecretRef?.value?.trim() ?? ''
+  if (!appId || !appSecret)
+    return null
+  return {
+    appId,
+    appSecret,
+    ...(row?.host ? { domain: row.host } : {}),
+  }
+}
+
+async function syncBotAccountStatus(driver: ChatDriver, status: ChatDriverStatus): Promise<void> {
+  await serializeAccountSync(driver.id, async () => {
+    const existing = await db.channelAccount.findById(`${driver.id}:bot`)
+    const online = status.status === 'connected'
+    if (existing) {
+      const nextStatus = online ? 'online' : 'offline'
+      if (status.botName && (existing.name !== status.botName || (status.botAvatar !== undefined && existing.avatar !== status.botAvatar))) {
+        await db.channelAccount.update(existing.id, {
+          name: status.botName,
+          ...(status.botAvatar !== undefined ? { avatar: status.botAvatar } : {}),
+          status: nextStatus,
+        })
+      }
+      else if (existing.status !== nextStatus) {
+        await db.channelAccount.setStatus(existing.id, nextStatus)
+      }
+      return
+    }
+    if (online && status.botName) {
+      await db.channelAccount.create({
+        id: `${driver.id}:bot`,
+        channelId: driver.id,
+        role: 'bot',
+        name: status.botName,
+        avatar: status.botAvatar ?? null,
+        status: 'online',
+        createdAt: now(),
+      }).catch(() => undefined)
+    }
+  })
+}
+
+function buildChannelInstance(driver: ChatDriver): ChatChannelInstance {
+  return createChatChannel(driver, {
+    loadCredentials: () => resolveStoredCredentials(driver.id),
+    loadConfig: () => loadStoredConfig(driver.id),
+    isEnabled: async () => Boolean((await db.channel.findById(driver.id))?.enabled),
+    onStatusChange: (status) => {
+      void syncBotAccountStatus(driver, status)
+    },
+    wakeInbox: async () => {
+      await inbox.deliverAnswers().catch(() => undefined)
+      await inbox.deliver().catch(() => undefined)
+    },
+    evaluateObserver: createDshLlmObserverEvaluator(),
+  })
+}
+
+const OBSERVER_LAST_SPEAK_PREFIX = 'observer_last_speak:'
+
+async function readLastSpeakAtMs(channelId: ChatChannelId, chatId: string): Promise<number | undefined> {
+  const row = await db.sourceState.find(channelId, `${OBSERVER_LAST_SPEAK_PREFIX}${chatId}`)
+  if (!row)
+    return undefined
+  try {
+    const parsed: unknown = JSON.parse(row.value)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const atMs = (parsed as Record<string, unknown>).atMs
+      if (typeof atMs === 'number' && Number.isFinite(atMs))
+        return atMs
+    }
+  }
+  catch {}
+  return undefined
+}
+
+async function getRuntimeStateSafe(id: ChatChannelId, config: ChatChannelConfig, nowMs: number): Promise<ChatChannelObserverRuntimeState> {
+  ensureBooted()
+  const instance = instances.get(id)
+  if (instance)
+    return instance.getObserverRuntimeState(nowMs)
+  return {
+    budget: {
+      used: 0,
+      limit: config.observer.hourlyBudget,
+      remaining: config.observer.hourlyBudget <= 0 ? null : config.observer.hourlyBudget,
+      windowResetAt: null,
+    },
+    evaluating: {},
+  }
+}
+
+function computeNextEvaluateAt(
+  buffer: PassiveGroupBufferState | undefined,
+  policy: ReturnType<typeof resolveGroupPolicy>,
+  readiness: ReturnType<typeof evaluateBufferReadiness>,
+  evaluating: boolean,
+  nowMs: number,
+): string | null {
+  if (evaluating || !buffer || buffer.messages.length === 0)
+    return null
+  if (readiness.ready)
+    return new Date(nowMs).toISOString()
+  if (readiness.reason === 'quiet_debounce') {
+    const quietAt = buffer.lastAtMs + policy.observer.quietSeconds * 1000
+    const countEligible = policy.passiveMessageCount > 0 && buffer.messages.length >= policy.passiveMessageCount
+    let targetMs = quietAt
+    if (policy.observer.forceWaitSeconds > 0) {
+      const forceWaitSeconds = countEligible
+        ? policy.observer.forceWaitSeconds
+        : Math.max(policy.passiveIntervalSeconds, policy.observer.forceWaitSeconds)
+      const forceAt = buffer.firstAtMs + forceWaitSeconds * 1000
+      targetMs = Math.min(targetMs, forceAt)
+    }
+    return new Date(targetMs).toISOString()
+  }
+  if (readiness.reason === 'below_threshold' && policy.passiveIntervalSeconds > 0)
+    return new Date(buffer.firstAtMs + policy.passiveIntervalSeconds * 1000).toISOString()
+  return null
+}
+
+function buildLiveState(params: {
+  channelEnabled: boolean
+  scope: ChatScope
+  listened: boolean
+  policy: ReturnType<typeof resolveGroupPolicy>
+  buffer?: PassiveGroupBufferState
+  evaluating?: ChatChannelObserverRuntimeState['evaluating'][string]
+  lastSpeakAtMs?: number
+  lastRun?: ChatObserverRunRecord
+  nowMs: number
+}): ChatRoomLiveState {
+  const { channelEnabled, scope, listened, policy, buffer, evaluating, lastSpeakAtMs, lastRun, nowMs } = params
+  const bufferedCount = buffer?.messages.length ?? 0
+  const readiness = evaluateBufferReadiness(buffer, policy, nowMs)
+  const cooldownMs = policy.observer.cooldownSeconds > 0 && lastSpeakAtMs !== undefined
+    ? lastSpeakAtMs + policy.observer.cooldownSeconds * 1000
+    : undefined
+  const cooldownUntil = cooldownMs !== undefined && cooldownMs > nowMs
+    ? new Date(cooldownMs).toISOString()
+    : null
+  const enabled = channelEnabled && scope === 'group' && listened && policy.passiveGroupEnabled && policy.observer.enabled
+  const phase: ChatRoomLiveState['phase'] = !enabled
+    ? 'disabled'
+    : evaluating
+      ? 'evaluating'
+      : bufferedCount > 0
+        ? 'buffered'
+        : cooldownUntil !== null
+          ? 'cooldown'
+          : 'idle'
+
+  return {
+    phase,
+    ...(evaluating ? { evaluating } : {}),
+    bufferedCount,
+    ...(buffer?.firstAtMs ? { firstBufferedAt: new Date(buffer.firstAtMs).toISOString() } : {}),
+    ...(buffer?.lastAtMs ? { lastBufferedAt: new Date(buffer.lastAtMs).toISOString() } : {}),
+    readinessReason: readiness.reason,
+    nextEvaluateAt: enabled ? computeNextEvaluateAt(buffer, policy, readiness, Boolean(evaluating), nowMs) : null,
+    cooldownUntil,
+    ...(lastRun ? { lastRun } : {}),
+  }
+}
+
+async function resolveChatTarget(input: {
+  threadId?: string
+  channelId?: string
+  chatId?: string
+  scope?: 'channel' | 'group'
+}): Promise<{ channelId?: ChatChannelId, chatId?: string }> {
+  const explicitChannel = input.channelId?.trim()
+  if (explicitChannel !== undefined && explicitChannel !== '' && !isChatChannelId(explicitChannel))
+    throw new TypeError('channel_unsupported')
+
+  let resolvedChannel: ChatChannelId | undefined = explicitChannel && isChatChannelId(explicitChannel) ? explicitChannel : undefined
+  let resolvedChatId = input.chatId?.trim() || undefined
+
+  const threadId = input.threadId?.trim()
+  if (threadId) {
+    const thread = await db.thread.findById(threadId)
+    let threadChannel: ChatChannelId | undefined
+    let extractedScope: ChatScope = 'group'
+    let extractedChatId = ''
+
+    if (thread) {
+      if (!isChatChannelId(thread.channelId))
+        throw new TypeError('channel_unsupported')
+      threadChannel = thread.channelId
+      const extracted = extractChatScopeAndId(thread.channelId, thread.refId)
+      extractedScope = extracted.scope
+      extractedChatId = extracted.chatId
+    }
+    else {
+      const sep = threadId.indexOf(':')
+      const prefix = sep > 0 ? threadId.slice(0, sep) : ''
+      if (!isChatChannelId(prefix))
+        throw new TypeError('invalid_thread_id')
+      threadChannel = prefix
+      const extracted = extractChatScopeAndId(prefix, threadId)
+      extractedScope = extracted.scope
+      extractedChatId = extracted.chatId
+    }
+
+    if (resolvedChannel && resolvedChannel !== threadChannel)
+      throw new TypeError('conflicting_channel_id')
+    resolvedChannel = threadChannel
+
+    if (input.scope === 'group' && extractedScope === 'direct' && !resolvedChatId)
+      throw new TypeError('invalid_group_target')
+    if (input.scope !== 'channel' && !resolvedChatId && extractedScope === 'group' && extractedChatId)
+      resolvedChatId = extractedChatId
+  }
+
+  if (input.scope === 'channel')
+    resolvedChatId = undefined
+
+  return {
+    ...(resolvedChannel ? { channelId: resolvedChannel } : {}),
+    ...(resolvedChatId ? { chatId: resolvedChatId } : {}),
+  }
+}
+
+function validateOptionalStringArray(value: unknown): string[] | undefined {
+  if (value === undefined)
+    return undefined
+  if (!Array.isArray(value) || value.some(item => typeof item !== 'string'))
+    throw new TypeError('invalid_observer_criteria')
+  return value
+}
+
+function applyTopicPatch(params: {
+  existing: readonly string[]
+  add?: readonly string[]
+  remove?: readonly string[]
+  replace?: readonly string[]
+  inherited?: readonly string[]
+  label: string
+}): { next: string[], notes: string[] } {
+  const { existing, add, remove, replace, inherited, label } = params
+  if (replace !== undefined && (add !== undefined || remove !== undefined))
+    throw new TypeError('conflicting_topic_operations')
+
+  const notes: string[] = []
+  if (replace !== undefined) {
+    const seen = new Map<string, string>()
+    for (const raw of replace) {
+      const trimmed = raw.trim()
+      if (!trimmed)
+        continue
+      const key = trimmed.toLowerCase()
+      if (!seen.has(key))
+        seen.set(key, trimmed)
+    }
+    return { next: [...seen.values()], notes }
+  }
+
+  const removeKeys = new Set((remove ?? []).map(item => item.trim().toLowerCase()).filter(Boolean))
+  const existingKeys = new Set(existing.map(item => item.trim().toLowerCase()))
+  const inheritedKeys = new Set((inherited ?? []).map(item => item.trim().toLowerCase()))
+  for (const raw of remove ?? []) {
+    const trimmed = raw.trim()
+    if (!trimmed)
+      continue
+    const key = trimmed.toLowerCase()
+    if (!existingKeys.has(key) && inheritedKeys.has(key))
+      notes.push(`${label}「${trimmed}」继承自渠道全局，未在本群单独配置；如需全局移除请设置 scope="channel"（省略 chatId），或将其加入本群对立列表覆盖。`)
+  }
+
+  const next: string[] = []
+  const seen = new Set<string>()
+  for (const item of existing) {
+    const trimmed = item.trim()
+    if (!trimmed)
+      continue
+    const key = trimmed.toLowerCase()
+    if (removeKeys.has(key) || seen.has(key))
+      continue
+    seen.add(key)
+    next.push(trimmed)
+  }
+  for (const raw of add ?? []) {
+    const trimmed = raw.trim()
+    if (!trimmed)
+      continue
+    const key = trimmed.toLowerCase()
+    if (!seen.has(key)) {
+      seen.add(key)
+      next.push(trimmed)
+    }
+  }
+  return { next, notes }
+}
+
+function criteriaEqual(left: Partial<ChatObserverCriteria> | undefined, right: Partial<ChatObserverCriteria> | undefined): boolean {
+  const normalize = (value?: Partial<ChatObserverCriteria>) => ({
+    instructions: (value?.instructions ?? '').trim(),
+    focusTopics: (value?.focusTopics ?? []).map(item => item.trim()).filter(Boolean),
+    ignoreTopics: (value?.ignoreTopics ?? []).map(item => item.trim()).filter(Boolean),
+  })
+  return JSON.stringify(normalize(left)) === JSON.stringify(normalize(right))
+}
+
+function normalizeScopeFromRef(channelId: ChatChannelId, refId: string): { scope: ChatScope, chatId: string } {
+  return extractChatScopeAndId(channelId, refId)
+}
+
+async function buildChannelOverviewAndRooms(
+  id: ChatChannelId,
+  nowMs: number,
+): Promise<{ overview: ChatChannelOverview, config: ChatChannelConfig, rooms: ChatRoomSummary[] }> {
+  ensureBooted()
+  const driver = instances.get(id)?.driver
+  const [row, config, metas, buffers, archivedIds, threads] = await Promise.all([
+    db.channel.findById(id),
+    loadStoredConfig(id),
+    listChatRoomMetas(id),
+    listBufferedChats(id),
+    listArchivedChatIds(id),
+    db.thread.listByChannel(id),
+  ])
+  const runtimeState = await getRuntimeStateSafe(id, config, nowMs)
+  const channelEnabled = Boolean(row?.enabled)
+  const connectionStatus = instances.get(id)?.connectionStatus().status ?? 'disconnected'
+
+  const overview: ChatChannelOverview = {
+    channelId: id,
+    name: row?.name ?? driver?.name ?? (id === 'feishu' ? '飞书' : 'QQ'),
+    enabled: channelEnabled,
+    connectionStatus,
+    observerEnabled: config.observer.enabled,
+    budget: runtimeState.budget,
+    criteria: {
+      instructions: config.observer.criteria.instructions,
+      focusTopics: [...config.observer.criteria.focusTopics],
+      ignoreTopics: [...config.observer.criteria.ignoreTopics],
+    },
+  }
+
+  const groupMap = new Map<string, ChatGroupOverride>()
+  for (const group of config.groups)
+    groupMap.set(group.chatId, group)
+
+  const metaMap = new Map<string, typeof metas[number]>()
+  for (const meta of metas)
+    metaMap.set(meta.chatId, meta)
+
+  const bufferMap = new Map<string, PassiveGroupBufferState>()
+  for (const buf of buffers)
+    bufferMap.set(buf.chatId, buf)
+
+  const threadMetaByChat = new Map<string, { scope: ChatScope, title?: string, updatedAt?: string }>()
+  for (const thread of threads) {
+    if (thread.kind !== 'chat')
+      continue
+    const { scope, chatId } = normalizeScopeFromRef(id, thread.refId)
+    if (!chatId)
+      continue
+    const prev = threadMetaByChat.get(chatId)
+    if (!prev || (thread.updatedAt > (prev.updatedAt ?? ''))) {
+      threadMetaByChat.set(chatId, {
+        scope,
+        ...(thread.title ? { title: thread.title } : {}),
+        updatedAt: thread.updatedAt,
+      })
+    }
+  }
+
+  const allChatIds = new Set<string>([
+    ...groupMap.keys(),
+    ...metaMap.keys(),
+    ...bufferMap.keys(),
+    ...archivedIds,
+    ...threadMetaByChat.keys(),
+    ...Object.keys(runtimeState.evaluating),
+  ])
+
+  const rooms = await Promise.all([...allChatIds].map(async (chatId): Promise<ChatRoomSummary> => {
+    const override = groupMap.get(chatId)
+    const meta = metaMap.get(chatId)
+    const buffer = bufferMap.get(chatId)
+    const threadInfo = threadMetaByChat.get(chatId)
+    const [archived, runs, lastSpeakAtMs] = await Promise.all([
+      readChatArchive(id, chatId),
+      readObserverRuns(id, chatId, 1),
+      readLastSpeakAtMs(id, chatId),
+    ])
+    const lastArchived = archived.at(-1)
+    const scope: ChatScope = override
+      ? 'group'
+      : meta?.scope ?? threadInfo?.scope ?? lastArchived?.scope ?? 'group'
+    const policy = resolveGroupPolicy(config, chatId)
+    const listened = scope === 'group' ? isGroupListened(config, chatId) : true
+    const title = override?.name
+      || meta?.title
+      || buffer?.chatTitle
+      || threadInfo?.title
+      || chatId
+    const lastMessageAt = meta?.lastMessageAt
+      || lastArchived?.createdAt
+      || (buffer?.lastAtMs ? new Date(buffer.lastAtMs).toISOString() : undefined)
+      || threadInfo?.updatedAt
+    const lastMessagePreview = meta?.lastMessagePreview
+      || lastArchived?.text?.replace(/\s+/g, ' ').trim().slice(0, 140)
+      || buffer?.messages.at(-1)?.text?.replace(/\s+/g, ' ').trim().slice(0, 140)
+    const lastSenderName = meta?.lastSenderName
+      || lastArchived?.senderName
+      || buffer?.messages.at(-1)?.senderName
+
+    return {
+      channelId: id,
+      chatId,
+      scope,
+      title,
+      configured: Boolean(override),
+      listened,
+      passiveGroupEnabled: scope === 'group' ? policy.passiveGroupEnabled : false,
+      passiveTicketPolicy: policy.passiveTicketPolicy,
+      ...(policy.defaultProjectId ? { defaultProjectId: policy.defaultProjectId } : {}),
+      archivedCount: archived.length,
+      ...(lastMessageAt ? { lastMessageAt } : {}),
+      ...(lastMessagePreview ? { lastMessagePreview } : {}),
+      ...(lastSenderName ? { lastSenderName } : {}),
+      live: buildLiveState({
+        channelEnabled,
+        scope,
+        listened,
+        policy,
+        buffer,
+        evaluating: runtimeState.evaluating[chatId],
+        lastSpeakAtMs,
+        lastRun: runs[0],
+        nowMs,
+      }),
+    }
+  }))
+
+  rooms.sort((a, b) => {
+    const aEval = a.live.phase === 'evaluating' ? 1 : 0
+    const bEval = b.live.phase === 'evaluating' ? 1 : 0
+    if (aEval !== bEval)
+      return bEval - aEval
+    const aTime = a.lastMessageAt ?? ''
+    const bTime = b.lastMessageAt ?? ''
+    if (aTime !== bTime)
+      return bTime.localeCompare(aTime)
+    return a.chatId.localeCompare(b.chatId)
+  })
+
+  return { overview, config, rooms }
+}
+
+async function buildChannelObserverSummary(
+  channelId: ChatChannelId,
+  options: {
+    targetChatId?: string
+    includeRuns: boolean
+    runLimit: number
+    nowMs: number
+  },
+): Promise<ChatChannelObserverRules> {
+  const [{ overview, config, rooms }, recentChanges, recentRuns] = await Promise.all([
+    buildChannelOverviewAndRooms(channelId, options.nowMs),
+    readObserverCriteriaChanges(channelId, options.targetChatId, 20),
+    options.includeRuns
+      ? (options.targetChatId
+          ? readObserverRuns(channelId, options.targetChatId, options.runLimit)
+          : listRecentObserverRuns(channelId, options.runLimit))
+      : Promise.resolve(undefined),
+  ])
+
+  const roomById = new Map(rooms.map(room => [room.chatId, room]))
+  const configuredIds = new Set(config.groups.map(item => item.chatId))
+  const groups: ChatGroupObserverSummary[] = config.groups.map((group) => {
+    const liveRoom = roomById.get(group.chatId)
+    return {
+      chatId: group.chatId,
+      ...(group.name || liveRoom?.title ? { name: group.name ?? liveRoom?.title } : {}),
+      enabled: group.enabled !== false,
+      passiveGroupEnabled: group.passiveGroupEnabled ?? config.passiveGroupEnabled,
+      ...(group.defaultProjectId ? { defaultProjectId: group.defaultProjectId } : {}),
+      ...(group.observerCriteria ? { observerCriteria: { ...group.observerCriteria } } : {}),
+      effectiveCriteria: mergeObserverCriteria(config.observer.criteria, group.observerCriteria),
+      ...(liveRoom ? { live: liveRoom.live } : {}),
+    }
+  })
+
+  for (const room of rooms) {
+    if (room.scope !== 'group' || configuredIds.has(room.chatId))
+      continue
+    const resolved = resolveGroupPolicy(config, room.chatId)
+    groups.push({
+      chatId: room.chatId,
+      ...(room.title !== room.chatId ? { name: room.title } : {}),
+      enabled: room.listened,
+      passiveGroupEnabled: resolved.passiveGroupEnabled,
+      ...(resolved.defaultProjectId ? { defaultProjectId: resolved.defaultProjectId } : {}),
+      effectiveCriteria: resolved.observer.criteria,
+      live: room.live,
+    })
+  }
+
+  const trimmedChatId = options.targetChatId?.trim()
+  let targetGroup: ChatGroupObserverSummary | null | undefined
+  if (trimmedChatId) {
+    const found = groups.find(item => item.chatId === trimmedChatId)
+    if (found) {
+      targetGroup = found
+    }
+    else {
+      const resolved = resolveGroupPolicy(config, trimmedChatId)
+      targetGroup = {
+        chatId: trimmedChatId,
+        enabled: isGroupListened(config, trimmedChatId),
+        passiveGroupEnabled: resolved.passiveGroupEnabled,
+        ...(resolved.defaultProjectId ? { defaultProjectId: resolved.defaultProjectId } : {}),
+        effectiveCriteria: resolved.observer.criteria,
+      }
+    }
+  }
+
+  return {
+    channelId,
+    name: overview.name,
+    channelEnabled: overview.enabled,
+    connectionStatus: overview.connectionStatus,
+    observerEnabled: overview.observerEnabled,
+    budget: overview.budget,
+    criteria: overview.criteria,
+    groups,
+    ...(trimmedChatId ? { targetGroup: targetGroup ?? null } : {}),
+    ...(recentRuns ? { recentRuns } : {}),
+    recentChanges,
+  }
+}
+
+async function loadStoredConfig(id: ChatChannelId): Promise<ChatChannelConfig> {
+  const value: unknown = await storage.getItem(configStorageKey(id))
+  return normalizeChatConfig(value)
+}
+
+function mergeChatConfigPatch(
+  currentConfig: ChatChannelConfig,
+  chatPatch: NonNullable<ChatConfigSavePatch['chatConfig']>,
+): ChatChannelConfig {
+  return normalizeChatConfig({
+    ...currentConfig,
+    ...chatPatch,
+    access: chatPatch.access
+      ? { ...currentConfig.access, ...chatPatch.access }
+      : currentConfig.access,
+    observer: chatPatch.observer
+      ? {
+          ...currentConfig.observer,
+          ...chatPatch.observer,
+          criteria: chatPatch.observer.criteria
+            ? { ...currentConfig.observer.criteria, ...chatPatch.observer.criteria }
+            : currentConfig.observer.criteria,
+        }
+      : currentConfig.observer,
+    updatedAt: now(),
+  })
+}
+
+function pruneAuthSessions(): void {
+  const cutoff = Date.now() - AUTH_RETENTION_MS
+  for (const [id, session] of authById) {
+    if (session.finishedAt !== undefined && session.finishedAt < cutoff)
+      authById.delete(id)
+  }
+}
+
+function snapshotAuth(session: ChatAuthSession): ChannelAuthentication {
+  return {
+    ...session.view,
+    ...(session.view.account ? { account: { ...session.view.account } } : {}),
+  }
+}
+
+function cancelAuthSession(session: ChatAuthSession): void {
+  if (!session.controller.signal.aborted)
+    session.controller.abort(new Error('chat_auth_cancelled'))
+  session.stopQr?.()
+  if (session.view.status === 'pending') {
+    session.view = {
+      ...session.view,
+      status: 'failed',
+      error: 'cancelled',
+      output: 'Authentication cancelled.',
+    }
+  }
+  session.finishedAt ??= Date.now()
+  if (activeAuthByChannel.get(session.view.channelId as ChatChannelId) === session)
+    activeAuthByChannel.delete(session.view.channelId as ChatChannelId)
+}
+
+function normalizeOptionalHost(id: ChatChannelId, rawHost: string | undefined, currentHost: string | null): string | null {
+  if (rawHost === undefined)
+    return currentHost
+  const trimmed = rawHost.trim()
+  if (!trimmed)
+    return null
+  let parsed: URL
+  try {
+    parsed = new URL(trimmed)
+  }
+  catch {
+    throw new TypeError('invalid_channel_host')
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname !== '/')
+    throw new TypeError('invalid_channel_host')
+  if (id === 'qq')
+    return null
+  return parsed.origin
+}
+
+async function storeCredentialPair(
+  id: ChatChannelId,
+  appId: string,
+  appSecret: string,
+): Promise<{ previousAppId?: string, previousAppSecret?: string }> {
+  const creds = requireCredentials()
+  const keys = credentialKeys(id)
+  const [prevId, prevSecret] = await Promise.all([
+    creds.resolve(keys.appId),
+    creds.resolve(keys.appSecret),
+  ])
+  await creds.set(keys.appId, appId)
+  await creds.set(keys.appSecret, appSecret)
+  return {
+    previousAppId: prevId?.value,
+    previousAppSecret: prevSecret?.value,
+  }
+}
+
+async function restoreCredentialPair(
+  id: ChatChannelId,
+  backup: { previousAppId?: string, previousAppSecret?: string },
+): Promise<void> {
+  const creds = requireCredentials()
+  const keys = credentialKeys(id)
+  if (backup.previousAppId !== undefined)
+    await creds.set(keys.appId, backup.previousAppId)
+  else
+    await creds.unset(keys.appId)
+
+  if (backup.previousAppSecret !== undefined)
+    await creds.set(keys.appSecret, backup.previousAppSecret)
+  else
+    await creds.unset(keys.appSecret)
+}
+
+export const chat = defineService({
+  async start(signal?: AbortSignal): Promise<() => Promise<void>> {
+    ensureBooted()
+    await Promise.allSettled([...instances.values()].map(item => item.start(signal)))
+    return async () => {
+      await chat.stop()
+    }
+  },
+
+  async stop(): Promise<void> {
+    for (const session of activeAuthByChannel.values())
+      cancelAuthSession(session)
+    activeAuthByChannel.clear()
+    await Promise.allSettled([...instances.values()].map(item => item.stop()))
+  },
+
+  async reconcile(channelId?: ChatChannelId, signal?: AbortSignal): Promise<void> {
+    ensureBooted()
+    if (channelId) {
+      const item = instances.get(channelId)
+      if (item)
+        await item.reconcile(signal)
+      return
+    }
+    await Promise.allSettled([...instances.values()].map(item => item.reconcile(signal)))
+  },
+
+  async flushAll(signal?: AbortSignal): Promise<ChatFlushOutcome[]> {
+    ensureBooted()
+    const all: ChatFlushOutcome[] = []
+    for (const item of instances.values()) {
+      signal?.throwIfAborted()
+      const flushed = await item.flush(signal)
+      for (const entry of flushed)
+        all.push({ channelId: item.id, ...entry })
+    }
+    return all
+  },
+
+  async tickPassiveAll(nowMs?: number): Promise<string[]> {
+    ensureBooted()
+    const triggered: string[] = []
+    for (const item of instances.values()) {
+      const ids = await item.tickPassiveFlush(nowMs)
+      triggered.push(...ids)
+    }
+    return triggered
+  },
+
+  getChannel(id: string): ChatChannelInstance | undefined {
+    ensureBooted()
+    return isChatChannelId(id) ? instances.get(id) : undefined
+  },
+
+  listChannels(): ChatChannelInstance[] {
+    ensureBooted()
+    return [...instances.values()]
+  },
+
+  async loadConfig(id: ChatChannelId): Promise<ChatChannelConfig> {
+    return loadStoredConfig(id)
+  },
+
+  async getObserverRules(query?: ChatObserverRulesQuery | ChatChannelId, legacyChatId?: string): Promise<ChatObserverRulesResult> {
+    ensureBooted()
+    const normalized: ChatObserverRulesQuery = typeof query === 'string'
+      ? { channelId: query, ...(legacyChatId ? { chatId: legacyChatId } : {}), includeRuns: true, runLimit: 10 }
+      : { includeRuns: true, runLimit: 10, ...query }
+
+    const resolved = await resolveChatTarget({
+      threadId: normalized.threadId,
+      channelId: normalized.channelId,
+      chatId: normalized.chatId,
+    })
+
+    const runLimit = Math.max(1, Math.min(50, Math.trunc(normalized.runLimit ?? 10)))
+    const includeRuns = normalized.includeRuns !== false
+    const nowMs = Date.now()
+    const ids: readonly ChatChannelId[] = resolved.channelId ? [resolved.channelId] : listChatChannelIds()
+    const channels = await Promise.all(ids.map(id => buildChannelObserverSummary(id, {
+      targetChatId: resolved.chatId,
+      includeRuns,
+      runLimit,
+      nowMs,
+    })))
+    return {
+      channels,
+      ...(resolved.channelId ? { resolvedTarget: { channelId: resolved.channelId, ...(resolved.chatId ? { chatId: resolved.chatId } : {}) } } : {}),
+    }
+  },
+
+  async updateObserverCriteria(input: UpdateChatObserverCriteriaInput): Promise<UpdateChatObserverCriteriaResult> {
+    ensureBooted()
+    if (!input || typeof input !== 'object' || Array.isArray(input))
+      throw new TypeError('invalid_observer_criteria')
+    const allowedKeys = new Set([
+      'threadId',
+      'channelId',
+      'chatId',
+      'scope',
+      'instructions',
+      'focusTopics',
+      'ignoreTopics',
+      'addFocusTopics',
+      'removeFocusTopics',
+      'replaceFocusTopics',
+      'addIgnoreTopics',
+      'removeIgnoreTopics',
+      'replaceIgnoreTopics',
+      'actor',
+      'reason',
+    ])
+    if (Object.keys(input).some(key => !allowedKeys.has(key)))
+      throw new TypeError('invalid_observer_criteria')
+    if (input.threadId !== undefined && typeof input.threadId !== 'string')
+      throw new TypeError('invalid_observer_criteria')
+    if (input.channelId !== undefined && typeof input.channelId !== 'string')
+      throw new TypeError('invalid_observer_criteria')
+    if (input.chatId !== undefined && typeof input.chatId !== 'string')
+      throw new TypeError('invalid_observer_criteria')
+    if (input.scope !== undefined && input.scope !== 'channel' && input.scope !== 'group')
+      throw new TypeError('invalid_observer_criteria')
+    if (input.instructions !== undefined && typeof input.instructions !== 'string')
+      throw new TypeError('invalid_observer_criteria')
+    if (input.actor !== undefined && input.actor !== 'human' && input.actor !== 'main')
+      throw new TypeError('invalid_observer_criteria')
+    if (input.reason !== undefined && typeof input.reason !== 'string')
+      throw new TypeError('invalid_observer_criteria')
+
+    const replaceFocusTopics = validateOptionalStringArray(input.replaceFocusTopics ?? input.focusTopics)
+    const addFocusTopics = validateOptionalStringArray(input.addFocusTopics)
+    const removeFocusTopics = validateOptionalStringArray(input.removeFocusTopics)
+    const replaceIgnoreTopics = validateOptionalStringArray(input.replaceIgnoreTopics ?? input.ignoreTopics)
+    const addIgnoreTopics = validateOptionalStringArray(input.addIgnoreTopics)
+    const removeIgnoreTopics = validateOptionalStringArray(input.removeIgnoreTopics)
+
+    const hasMutation = input.instructions !== undefined
+      || replaceFocusTopics !== undefined
+      || addFocusTopics !== undefined
+      || removeFocusTopics !== undefined
+      || replaceIgnoreTopics !== undefined
+      || addIgnoreTopics !== undefined
+      || removeIgnoreTopics !== undefined
+    if (!hasMutation)
+      throw new TypeError('invalid_observer_criteria')
+
+    const resolved = await resolveChatTarget({
+      threadId: input.threadId,
+      channelId: input.channelId,
+      chatId: input.chatId,
+      scope: input.scope,
+    })
+    if (!resolved.channelId)
+      throw new TypeError('channel_unsupported')
+
+    const targetChannelId = resolved.channelId
+    const targetChatId = resolved.chatId
+    const notes: string[] = []
+    let beforeSnapshot: Partial<ChatObserverCriteria> = {}
+    let afterSnapshot: Partial<ChatObserverCriteria> = {}
+
+    await serializeConfigWrite(targetChannelId, async () => {
+      const current = await loadStoredConfig(targetChannelId)
+      let updatedRaw: ChatChannelConfig
+
+      if (targetChatId) {
+        const nextGroups: ChatGroupOverride[] = current.groups.map(group => ({ ...group }))
+        const idx = nextGroups.findIndex(group => group.chatId === targetChatId)
+        const priorCriteria: Partial<ChatObserverCriteria> = idx >= 0
+          ? { ...nextGroups[idx]!.observerCriteria }
+          : {}
+        beforeSnapshot = {
+          ...(priorCriteria.instructions !== undefined ? { instructions: priorCriteria.instructions } : {}),
+          ...(priorCriteria.focusTopics !== undefined ? { focusTopics: [...priorCriteria.focusTopics] } : {}),
+          ...(priorCriteria.ignoreTopics !== undefined ? { ignoreTopics: [...priorCriteria.ignoreTopics] } : {}),
+        }
+
+        const focusResult = (replaceFocusTopics !== undefined || addFocusTopics !== undefined || removeFocusTopics !== undefined)
+          ? applyTopicPatch({
+              existing: priorCriteria.focusTopics ?? [],
+              add: addFocusTopics,
+              remove: removeFocusTopics,
+              replace: replaceFocusTopics,
+              inherited: current.observer.criteria.focusTopics,
+              label: '关注主题',
+            })
+          : null
+        const ignoreResult = (replaceIgnoreTopics !== undefined || addIgnoreTopics !== undefined || removeIgnoreTopics !== undefined)
+          ? applyTopicPatch({
+              existing: priorCriteria.ignoreTopics ?? [],
+              add: addIgnoreTopics,
+              remove: removeIgnoreTopics,
+              replace: replaceIgnoreTopics,
+              inherited: current.observer.criteria.ignoreTopics,
+              label: '忽略主题',
+            })
+          : null
+
+        if (focusResult)
+          notes.push(...focusResult.notes)
+        if (ignoreResult)
+          notes.push(...ignoreResult.notes)
+
+        const mergedGroupCriteria: Partial<ChatObserverCriteria> = {
+          ...priorCriteria,
+          ...(input.instructions !== undefined ? { instructions: input.instructions } : {}),
+          ...(focusResult ? { focusTopics: focusResult.next } : {}),
+          ...(ignoreResult ? { ignoreTopics: ignoreResult.next } : {}),
+        }
+
+        if (idx >= 0) {
+          nextGroups[idx] = {
+            ...nextGroups[idx]!,
+            observerCriteria: mergedGroupCriteria,
+          }
+        }
+        else {
+          nextGroups.push({
+            chatId: targetChatId,
+            observerCriteria: mergedGroupCriteria,
+          })
+        }
+        updatedRaw = normalizeChatConfig({
+          ...current,
+          groups: nextGroups,
+          updatedAt: now(),
+        })
+        const savedGroup = updatedRaw.groups.find(group => group.chatId === targetChatId)
+        afterSnapshot = savedGroup?.observerCriteria ? { ...savedGroup.observerCriteria } : {}
+      }
+      else {
+        beforeSnapshot = {
+          instructions: current.observer.criteria.instructions,
+          focusTopics: [...current.observer.criteria.focusTopics],
+          ignoreTopics: [...current.observer.criteria.ignoreTopics],
+        }
+        const focusResult = (replaceFocusTopics !== undefined || addFocusTopics !== undefined || removeFocusTopics !== undefined)
+          ? applyTopicPatch({
+              existing: current.observer.criteria.focusTopics,
+              add: addFocusTopics,
+              remove: removeFocusTopics,
+              replace: replaceFocusTopics,
+              label: '关注主题',
+            })
+          : null
+        const ignoreResult = (replaceIgnoreTopics !== undefined || addIgnoreTopics !== undefined || removeIgnoreTopics !== undefined)
+          ? applyTopicPatch({
+              existing: current.observer.criteria.ignoreTopics,
+              add: addIgnoreTopics,
+              remove: removeIgnoreTopics,
+              replace: replaceIgnoreTopics,
+              label: '忽略主题',
+            })
+          : null
+
+        updatedRaw = normalizeChatConfig({
+          ...current,
+          observer: {
+            ...current.observer,
+            criteria: {
+              instructions: input.instructions !== undefined ? input.instructions : current.observer.criteria.instructions,
+              focusTopics: focusResult ? focusResult.next : current.observer.criteria.focusTopics,
+              ignoreTopics: ignoreResult ? ignoreResult.next : current.observer.criteria.ignoreTopics,
+            },
+          },
+          updatedAt: now(),
+        })
+        afterSnapshot = {
+          instructions: updatedRaw.observer.criteria.instructions,
+          focusTopics: [...updatedRaw.observer.criteria.focusTopics],
+          ignoreTopics: [...updatedRaw.observer.criteria.ignoreTopics],
+        }
+      }
+
+      await storage.setItem(configStorageKey(targetChannelId), updatedRaw)
+      return updatedRaw
+    })
+
+    const change: ChatObserverCriteriaChangeRecord = {
+      id: randomUUID(),
+      channelId: targetChannelId,
+      ...(targetChatId ? { chatId: targetChatId } : {}),
+      scope: targetChatId ? 'group' : 'channel',
+      actor: input.actor ?? 'human',
+      reason: (input.reason?.trim() || (input.actor === 'main' ? '主编排自主调优旁听规则' : '人工更新旁听规则')).slice(0, 300),
+      at: now(),
+      before: beforeSnapshot,
+      after: afterSnapshot,
+    }
+    await recordObserverCriteriaChange(targetChannelId, change)
+
+    const summary = await buildChannelObserverSummary(targetChannelId, {
+      targetChatId,
+      includeRuns: false,
+      runLimit: 10,
+      nowMs: Date.now(),
+    })
+    return {
+      ...summary,
+      change,
+      ...(notes.length > 0 ? { notes } : {}),
+    }
+  },
+
+  async listRooms(query?: ChatRoomListQuery): Promise<ChatRoomListResult> {
+    ensureBooted()
+    if (query?.channelId !== undefined && !isChatChannelId(query.channelId))
+      throw new TypeError('channel_unsupported')
+
+    const nowMs = Date.now()
+    const channelIds: readonly ChatChannelId[] = query?.channelId ? [query.channelId] : listChatChannelIds()
+    const perChannel = await Promise.all(channelIds.map(id => buildChannelOverviewAndRooms(id, nowMs)))
+    const channels = perChannel.map(item => item.overview)
+    let rooms = perChannel.flatMap(item => item.rooms)
+
+    const scopeFilter = query?.scope ?? 'group'
+    if (scopeFilter !== 'all')
+      rooms = rooms.filter(room => room.scope === scopeFilter)
+
+    const needle = query?.query?.trim().toLowerCase()
+    if (needle) {
+      rooms = rooms.filter(room =>
+        room.title.toLowerCase().includes(needle)
+        || room.chatId.toLowerCase().includes(needle)
+        || (room.lastMessagePreview?.toLowerCase().includes(needle) ?? false)
+        || (room.lastSenderName?.toLowerCase().includes(needle) ?? false),
+      )
+    }
+
+    rooms.sort((a, b) => {
+      const aEval = a.live.phase === 'evaluating' ? 1 : 0
+      const bEval = b.live.phase === 'evaluating' ? 1 : 0
+      if (aEval !== bEval)
+        return bEval - aEval
+      const aTime = a.lastMessageAt ?? ''
+      const bTime = b.lastMessageAt ?? ''
+      if (aTime !== bTime)
+        return bTime.localeCompare(aTime)
+      return a.chatId.localeCompare(b.chatId)
+    })
+
+    return { channels, rooms }
+  },
+
+  async getRoomDetail(
+    channelId: ChatChannelId,
+    chatId: string,
+    query?: ChatRoomDetailQuery,
+  ): Promise<ChatRoomDetailResult> {
+    ensureBooted()
+    if (!isChatChannelId(channelId))
+      throw new TypeError('channel_unsupported')
+    const targetChatId = chatId.trim()
+    if (!targetChatId)
+      throw new TypeError('invalid_chat_id')
+
+    const nowMs = Date.now()
+    const runLimit = Math.max(1, Math.min(100, Math.trunc(query?.runLimit ?? 100)))
+    const [
+      { overview, config, rooms },
+      archived,
+      buffer,
+      dismissedRanges,
+      runs,
+      changes,
+      roomMeta,
+      lastSpeakAtMs,
+    ] = await Promise.all([
+      buildChannelOverviewAndRooms(channelId, nowMs),
+      readChatArchive(channelId, targetChatId),
+      readPassiveBuffer(channelId, targetChatId),
+      readDismissedRanges(channelId, targetChatId),
+      readObserverRuns(channelId, targetChatId, runLimit),
+      readObserverCriteriaChanges(channelId, targetChatId, 50),
+      readChatRoomMeta(channelId, targetChatId),
+      readLastSpeakAtMs(channelId, targetChatId),
+    ])
+
+    const policy = resolveGroupPolicy(config, targetChatId)
+    const groupOverride = config.groups.find(group => group.chatId === targetChatId)
+    const runtimeState = await getRuntimeStateSafe(channelId, config, nowMs)
+    const existingRoom = rooms.find(item => item.chatId === targetChatId)
+    const scope: ChatScope = existingRoom?.scope ?? roomMeta?.scope ?? (groupOverride ? 'group' : 'group')
+    const listened = scope === 'group' ? isGroupListened(config, targetChatId) : true
+
+    const room: ChatRoomSummary = existingRoom ?? {
+      channelId,
+      chatId: targetChatId,
+      scope,
+      title: groupOverride?.name || roomMeta?.title || targetChatId,
+      configured: Boolean(groupOverride),
+      listened,
+      passiveGroupEnabled: scope === 'group' ? policy.passiveGroupEnabled : false,
+      passiveTicketPolicy: policy.passiveTicketPolicy,
+      ...(policy.defaultProjectId ? { defaultProjectId: policy.defaultProjectId } : {}),
+      archivedCount: archived.length,
+      ...(roomMeta?.lastMessageAt ? { lastMessageAt: roomMeta.lastMessageAt } : {}),
+      ...(roomMeta?.lastMessagePreview ? { lastMessagePreview: roomMeta.lastMessagePreview } : {}),
+      ...(roomMeta?.lastSenderName ? { lastSenderName: roomMeta.lastSenderName } : {}),
+      live: buildLiveState({
+        channelEnabled: overview.enabled,
+        scope,
+        listened,
+        policy,
+        buffer,
+        evaluating: runtimeState.evaluating[targetChatId],
+        lastSpeakAtMs,
+        lastRun: runs[0],
+        nowMs,
+      }),
+    }
+
+    const bufferedIds = new Set((buffer?.messages ?? []).map(item => item.messageId))
+    const dismissedByIndex = mapDismissedIndices(archived, dismissedRanges)
+
+    const notifyRuns = runs.filter(run => run.outcome === 'notify' && run.fromMessageId && run.toMessageId)
+    const idToIndex = new Map<string, number>()
+    archived.forEach((msg, index) => idToIndex.set(msg.messageId, index))
+    const notifiedByIndex = new Map<number, ChatObserverRunRecord>()
+    for (const run of notifyRuns) {
+      const start = idToIndex.get(run.fromMessageId!)
+      const end = idToIndex.get(run.toMessageId!)
+      if (start !== undefined && end !== undefined && end >= start) {
+        for (let i = start; i <= end; i++) {
+          if (!notifiedByIndex.has(i))
+            notifiedByIndex.set(i, run)
+        }
+      }
+    }
+
+    let dismissedCount = 0
+    const allMessages: ChatRoomMessageItem[] = archived.map((msg, index) => {
+      const dismissed = dismissedByIndex.get(index)
+      const notifyRun = notifiedByIndex.get(index)
+      let status: ChatMessageStatus
+      if (msg.isBot)
+        status = 'bot'
+      else if (bufferedIds.has(msg.messageId))
+        status = 'buffered'
+      else if (msg.mentionedBot || (msg.triggerId && !notifyRun))
+        status = 'direct'
+      else if (notifyRun)
+        status = 'notified'
+      else if (dismissed)
+        status = 'dismissed'
+      else
+        status = 'archived'
+
+      if (status === 'dismissed')
+        dismissedCount += 1
+
+      const resolvedTriggerId = msg.triggerId ?? notifyRun?.triggerId
+      const resolvedThreadId = notifyRun?.threadId ?? (resolvedTriggerId ? resolvedTriggerId.split(':msg:')[0]?.split(':batch:')[0] : undefined)
+
+      return {
+        messageId: msg.messageId,
+        senderId: msg.senderId,
+        senderName: msg.senderName || msg.senderId,
+        isBot: Boolean(msg.isBot),
+        text: msg.text,
+        createdAt: msg.createdAt,
+        status,
+        ...(msg.kind ? { kind: msg.kind } : {}),
+        ...(msg.imagePaths?.length ? { imagePaths: msg.imagePaths } : {}),
+        ...(msg.replyToMessageId ? { replyToMessageId: msg.replyToMessageId } : {}),
+        ...(msg.rootId ? { rootId: msg.rootId } : {}),
+        ...(dismissed ? { dismissedReason: dismissed.reason } : {}),
+        ...(notifyRun ? { runId: notifyRun.id, ...(notifyRun.title ? { runTitle: notifyRun.title } : {}) } : {}),
+        ...(resolvedTriggerId ? { triggerId: resolvedTriggerId } : {}),
+        ...(resolvedThreadId ? { threadId: resolvedThreadId } : {}),
+      }
+    })
+
+    const includeDismissed = query?.includeDismissed !== false
+    const statusFilter = query?.status ?? 'all'
+    const needle = query?.query?.trim().toLowerCase()
+    const messages = allMessages.filter((msg) => {
+      if (!includeDismissed && msg.status === 'dismissed' && statusFilter !== 'dismissed')
+        return false
+      if (statusFilter !== 'all' && msg.status !== statusFilter)
+        return false
+      if (needle) {
+        const hitText = msg.text.toLowerCase().includes(needle)
+        const hitSender = msg.senderName.toLowerCase().includes(needle) || msg.senderId.toLowerCase().includes(needle)
+        const hitReason = (msg.dismissedReason?.toLowerCase().includes(needle) ?? false) || (msg.runTitle?.toLowerCase().includes(needle) ?? false)
+        if (!hitText && !hitSender && !hitReason)
+          return false
+      }
+      return true
+    })
+
+    const ownFocusTopics = [...(groupOverride?.observerCriteria?.focusTopics ?? [])]
+    const ownIgnoreTopics = [...(groupOverride?.observerCriteria?.ignoreTopics ?? [])]
+    const ownFocusKeys = new Set(ownFocusTopics.map(item => item.toLowerCase()))
+    const ownIgnoreKeys = new Set(ownIgnoreTopics.map(item => item.toLowerCase()))
+    const inheritedFocusTopics = config.observer.criteria.focusTopics.filter(item => !ownFocusKeys.has(item.toLowerCase()) && !ownIgnoreKeys.has(item.toLowerCase()))
+    const inheritedIgnoreTopics = config.observer.criteria.ignoreTopics.filter(item => !ownIgnoreKeys.has(item.toLowerCase()) && !ownFocusKeys.has(item.toLowerCase()))
+
+    return {
+      room,
+      channel: overview,
+      policy: {
+        directEnabled: policy.directEnabled,
+        passiveGroupEnabled: policy.passiveGroupEnabled,
+        passiveIntervalSeconds: policy.passiveIntervalSeconds,
+        passiveMessageCount: policy.passiveMessageCount,
+        passiveTicketPolicy: policy.passiveTicketPolicy,
+        ...(policy.defaultProjectId ? { defaultProjectId: policy.defaultProjectId } : {}),
+        observer: {
+          enabled: policy.observer.enabled,
+          quietSeconds: policy.observer.quietSeconds,
+          forceMessageCount: policy.observer.forceMessageCount,
+          forceWaitSeconds: policy.observer.forceWaitSeconds,
+          cooldownSeconds: policy.observer.cooldownSeconds,
+          hourlyBudget: policy.observer.hourlyBudget,
+        },
+      },
+      rules: {
+        channelCriteria: {
+          instructions: config.observer.criteria.instructions,
+          focusTopics: [...config.observer.criteria.focusTopics],
+          ignoreTopics: [...config.observer.criteria.ignoreTopics],
+        },
+        groupCriteria: groupOverride?.observerCriteria
+          ? {
+              ...(groupOverride.observerCriteria.instructions !== undefined ? { instructions: groupOverride.observerCriteria.instructions } : {}),
+              ...(groupOverride.observerCriteria.focusTopics !== undefined ? { focusTopics: [...groupOverride.observerCriteria.focusTopics] } : {}),
+              ...(groupOverride.observerCriteria.ignoreTopics !== undefined ? { ignoreTopics: [...groupOverride.observerCriteria.ignoreTopics] } : {}),
+            }
+          : {},
+        effectiveCriteria: policy.observer.criteria,
+        inheritedFocusTopics,
+        ownFocusTopics,
+        inheritedIgnoreTopics,
+        ownIgnoreTopics,
+        changes,
+      },
+      totalMessages: allMessages.length,
+      dismissedCount,
+      messages,
+      runs,
+    }
+  },
+
+  async triggerRoomObserver(
+    channelId: ChatChannelId,
+    chatId: string,
+    signal?: AbortSignal,
+  ): Promise<ChatManualObserveResponse> {
+    ensureBooted()
+    if (!isChatChannelId(channelId))
+      throw new TypeError('channel_unsupported')
+    const instance = instances.get(channelId)
+    if (!instance)
+      throw new TypeError('channel_unsupported')
+    return instance.triggerManualObserver(chatId, signal)
+  },
+
+  async getCredentialsSummary(id: ChatChannelId): Promise<ChatCredentialsSummary> {
+    const creds = tryCredentials()
+    if (!creds)
+      return { hasCredential: false, appId: '' }
+    const keys = credentialKeys(id)
+    const [appIdRef, appSecretRef] = await Promise.all([
+      creds.resolve(keys.appId),
+      creds.resolve(keys.appSecret),
+    ])
+    const appId = appIdRef?.value?.trim() ?? ''
+    const appSecret = appSecretRef?.value?.trim() ?? ''
+    return {
+      hasCredential: Boolean(appId && appSecret),
+      appId,
+    }
+  },
+
+  statusOf(id: ChatChannelId): ChatDriverStatus {
+    ensureBooted()
+    return instances.get(id)?.connectionStatus() ?? { status: 'disconnected' }
+  },
+
+  async saveConfig(id: ChatChannelId, patch: ChatConfigSavePatch): Promise<ChannelView> {
+    ensureBooted()
+    if (!isChatChannelId(id))
+      throw new TypeError('channel_unsupported')
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch))
+      throw new TypeError('invalid_channel_config')
+
+    const allowedKeys = new Set(['host', 'enabled', 'appId', 'appSecret', 'chatConfig', 'commitName', 'commitEmail'])
+    if (Object.keys(patch).some(key => !allowedKeys.has(key)))
+      throw new TypeError('invalid_channel_config')
+    if (patch.enabled !== undefined && typeof patch.enabled !== 'boolean')
+      throw new TypeError('invalid_channel_config')
+    if (patch.host !== undefined && typeof patch.host !== 'string')
+      throw new TypeError('invalid_channel_config')
+    if (patch.appId !== undefined && typeof patch.appId !== 'string')
+      throw new TypeError('invalid_channel_config')
+    if (patch.appSecret !== undefined && typeof patch.appSecret !== 'string')
+      throw new TypeError('invalid_channel_config')
+
+    const instance = instances.get(id)!
+    const existingRow = await db.channel.findById(id)
+    const storedCreds = await resolveStoredCredentials(id)
+    const nextHost = normalizeOptionalHost(id, patch.host, existingRow?.host ?? null)
+    const hostChanged = (existingRow?.host ?? null) !== nextHost
+
+    const updatingCreds = patch.appId !== undefined || patch.appSecret !== undefined
+    let nextAppId = storedCreds?.appId ?? ''
+    let nextAppSecret = storedCreds?.appSecret ?? ''
+
+    if (updatingCreds) {
+      if (patch.appId !== undefined)
+        nextAppId = patch.appId.trim()
+      if (patch.appSecret !== undefined)
+        nextAppSecret = patch.appSecret.trim()
+      if (!nextAppId || !nextAppSecret || nextAppId.length > 512 || nextAppSecret.length > 2048 || /[\r\n]/.test(`${nextAppId}${nextAppSecret}`))
+        throw new TypeError('invalid_channel_token')
+    }
+
+    let probed: ChatBotProfile | undefined
+    if (updatingCreds || (hostChanged && nextAppId && nextAppSecret)) {
+      if (!nextAppId || !nextAppSecret)
+        throw new TypeError('channel_account_required')
+      try {
+        probed = await instance.driver.probe(
+          { appId: nextAppId, appSecret: nextAppSecret, ...(nextHost ? { domain: nextHost } : {}) },
+          AbortSignal.timeout(15_000),
+        )
+      }
+      catch (error) {
+        const message = error instanceof Error ? error.message.toLowerCase() : ''
+        if (message.includes('auth') || message.includes('401') || message.includes('secret') || message.includes('invalid') || message.includes('99991663'))
+          throw new Error('channel_auth_failed')
+        throw new Error('channel_verification_failed')
+      }
+    }
+
+    const hasEffectiveCreds = Boolean(nextAppId && nextAppSecret)
+    const enabled = patch.enabled ?? (Boolean(probed) || Boolean(existingRow?.enabled))
+    if (enabled && !hasEffectiveCreds)
+      throw new TypeError('channel_account_required')
+
+    const chatConfigPatch = patch.chatConfig
+    if (chatConfigPatch !== undefined) {
+      if (!chatConfigPatch || typeof chatConfigPatch !== 'object' || Array.isArray(chatConfigPatch))
+        throw new TypeError('invalid_chat_config')
+      mergeChatConfigPatch(await loadStoredConfig(id), chatConfigPatch)
+    }
+
+    const backup = updatingCreds ? await storeCredentialPair(id, nextAppId, nextAppSecret) : undefined
+    try {
+      const existingAccount = await db.channelAccount.findById(`${id}:bot`)
+      const providerId = probed?.botId ?? nextAppId
+      const botAccount = probed
+        ? { name: probed.botName, avatar: probed.botAvatar ?? null, providerId: probed.botId }
+        : (!existingAccount && hasEffectiveCreds ? { name: instance.driver.name, avatar: null, providerId: nextAppId } : undefined)
+
+      await db.channel.saveConfiguration(
+        id,
+        existingRow?.name ?? instance.driver.name,
+        nextHost,
+        enabled,
+        { commitName: '', commitEmail: '', providerId },
+        botAccount,
+        hostChanged,
+      )
+
+      if (chatConfigPatch !== undefined) {
+        const recordedChanges: ChatObserverCriteriaChangeRecord[] = []
+        await serializeConfigWrite(id, async () => {
+          const latestConfig = await loadStoredConfig(id)
+          const mergedConfig = mergeChatConfigPatch(latestConfig, chatConfigPatch)
+          await storage.setItem(configStorageKey(id), mergedConfig)
+
+          const changeTime = now()
+          if (!criteriaEqual(latestConfig.observer.criteria, mergedConfig.observer.criteria)) {
+            recordedChanges.push({
+              id: randomUUID(),
+              channelId: id,
+              scope: 'channel',
+              actor: 'human',
+              reason: '通过渠道配置更新',
+              at: changeTime,
+              before: latestConfig.observer.criteria,
+              after: mergedConfig.observer.criteria,
+            })
+          }
+          const prevGroups = new Map(latestConfig.groups.map(group => [group.chatId, group]))
+          const nextGroups = new Map(mergedConfig.groups.map(group => [group.chatId, group]))
+          for (const chatIdKey of new Set([...prevGroups.keys(), ...nextGroups.keys()])) {
+            const before = prevGroups.get(chatIdKey)?.observerCriteria
+            const after = nextGroups.get(chatIdKey)?.observerCriteria
+            if (!criteriaEqual(before, after)) {
+              recordedChanges.push({
+                id: randomUUID(),
+                channelId: id,
+                chatId: chatIdKey,
+                scope: 'group',
+                actor: 'human',
+                reason: '通过渠道配置更新',
+                at: changeTime,
+                before: before ?? {},
+                after: after ?? {},
+              })
+            }
+          }
+        })
+        for (const change of recordedChanges)
+          await recordObserverCriteriaChange(id, change)
+      }
+    }
+    catch (error) {
+      if (backup)
+        await restoreCredentialPair(id, backup).catch(() => undefined)
+      if (error instanceof TypeError)
+        throw error
+      throw new Error('channel_save_failed')
+    }
+
+    await instance.reconcile().catch(() => undefined)
+    return (await channel.list()).find(item => item.kind === id)!
+  },
+
+  async removeCredentials(id: ChatChannelId): Promise<ChannelView> {
+    ensureBooted()
+    if (!isChatChannelId(id))
+      throw new TypeError('channel_unsupported')
+    const instance = instances.get(id)!
+    await instance.stop()
+
+    const creds = requireCredentials()
+    const keys = credentialKeys(id)
+    const [prevId, prevSecret] = await Promise.all([
+      creds.resolve(keys.appId),
+      creds.resolve(keys.appSecret),
+    ])
+    await creds.unset(keys.appId)
+    await creds.unset(keys.appSecret)
+    try {
+      await db.channel.removeCredentials(id)
+    }
+    catch {
+      await restoreCredentialPair(id, { previousAppId: prevId?.value, previousAppSecret: prevSecret?.value }).catch(() => undefined)
+      throw new Error('channel_credentials_delete_failed')
+    }
+    return (await channel.list()).find(item => item.kind === id)!
+  },
+
+  async startAuth(id: ChatChannelId): Promise<ChannelAuthentication> {
+    ensureBooted()
+    if (id !== 'qq')
+      throw new TypeError('channel_unsupported')
+
+    const existing = activeAuthByChannel.get(id)
+    if (existing)
+      cancelAuthSession(existing)
+
+    pruneAuthSessions()
+    const ctx = getServerContext<Context>(server)
+    const session: ChatAuthSession = {
+      view: {
+        id: randomUUID(),
+        channelId: id,
+        status: 'pending',
+        output: 'Generating QQ Bot QR code...',
+      },
+      controller: new AbortController(),
+    }
+
+    const disposeEffect = ctx.effect(() => () => cancelAuthSession(session), 'supermesh:chat:auth')
+    authById.set(session.view.id, session)
+    activeAuthByChannel.set(id, session)
+
+    let settleFirstEvent: (() => void) | null = null
+    const firstEventReady = new Promise<void>((resolve) => {
+      settleFirstEvent = resolve
+    })
+
+    const finishSession = (): void => {
+      session.finishedAt ??= Date.now()
+      if (activeAuthByChannel.get(id) === session)
+        activeAuthByChannel.delete(id)
+      disposeEffect()
+      settleFirstEvent?.()
+    }
+
+    session.stopQr = startQqQrBind(
+      {
+        onQr: ({ qrUrl, qrCodeDataUrl }) => {
+          if (session.controller.signal.aborted || session.view.status !== 'pending')
+            return
+          session.view = {
+            ...session.view,
+            qrUrl,
+            qrCodeDataUrl,
+            output: 'Scan the QR code with mobile QQ to bind the bot.',
+          }
+          settleFirstEvent?.()
+        },
+        onSuccess: (creds) => {
+          if (session.controller.signal.aborted)
+            return
+          void (async () => {
+            try {
+              const appId = creds.appId.trim()
+              const appSecret = creds.appSecret.trim()
+              await storeCredentialPair('qq', appId, appSecret)
+              const instance = instances.get('qq')!
+              const profile = await instance.driver.probe({ appId, appSecret }, AbortSignal.timeout(15_000)).catch(() => ({
+                botId: appId,
+                botName: 'QQ Bot',
+                botAvatar: null,
+              }))
+              await db.channel.saveConfiguration(
+                'qq',
+                'QQ',
+                null,
+                true,
+                { commitName: '', commitEmail: '', providerId: profile.botId },
+                { name: profile.botName, avatar: profile.botAvatar ?? null, providerId: profile.botId },
+              )
+              await instance.reconcile().catch(() => undefined)
+              session.view = {
+                ...session.view,
+                status: 'succeeded',
+                output: 'QQ Bot bound and connected.',
+                account: { login: profile.botName },
+              }
+            }
+            catch (error) {
+              const message = error instanceof Error ? error.message : 'qr_save_failed'
+              session.view = {
+                ...session.view,
+                status: 'failed',
+                error: message,
+                output: `QQ Bot binding failed: ${message}`,
+              }
+            }
+            finally {
+              finishSession()
+            }
+          })()
+        },
+        onExpired: () => {
+          if (session.controller.signal.aborted || session.view.status !== 'pending')
+            return
+          session.view = {
+            ...session.view,
+            status: 'failed',
+            error: 'qr_expired',
+            output: 'QR code expired. Please generate a new QR code.',
+          }
+          finishSession()
+        },
+        onFailure: (error) => {
+          if (session.controller.signal.aborted || session.view.status !== 'pending')
+            return
+          session.view = {
+            ...session.view,
+            status: 'failed',
+            error: error.message || 'qr_bind_failed',
+            output: error.message || 'QR code binding failed.',
+          }
+          finishSession()
+        },
+      },
+      session.controller.signal,
+    )
+
+    await Promise.race([
+      firstEventReady,
+      new Promise<void>(resolve => setTimeout(resolve, INITIAL_QR_WAIT_MS)),
+    ])
+
+    return snapshotAuth(session)
+  },
+
+  lookupAuth(id: ChatChannelId, authId: string): ChannelAuthentication | null {
+    pruneAuthSessions()
+    const session = authById.get(authId)
+    return session?.view.channelId === id ? snapshotAuth(session) : null
+  },
+
+  async cancelAuth(id: ChatChannelId): Promise<void> {
+    if (!isChatChannelId(id))
+      throw new TypeError('channel_unsupported')
+    const session = activeAuthByChannel.get(id)
+    if (session)
+      cancelAuthSession(session)
+  },
+})

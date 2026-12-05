@@ -11,7 +11,20 @@ export default defineHandler(async (event): Promise<{ channel: ChannelView }> =>
     return { channel: await devops.save(id, body) }
   }
   catch (error) {
-    const allowed = ['channel_unsupported', 'invalid_channel_config', 'invalid_channel_token', 'invalid_commit_identity', 'invalid_channel_host', 'invalid_expected_account', 'channel_identity_mismatch', 'channel_account_required', 'channel_auth_failed', 'channel_verification_failed']
+    const allowed = [
+      'channel_unsupported',
+      'invalid_channel_config',
+      'invalid_chat_config',
+      'invalid_observer_criteria',
+      'invalid_channel_token',
+      'invalid_commit_identity',
+      'invalid_channel_host',
+      'invalid_expected_account',
+      'channel_identity_mismatch',
+      'channel_account_required',
+      'channel_auth_failed',
+      'channel_verification_failed',
+    ]
     const message = error instanceof Error && allowed.includes(error.message) ? error.message : 'channel_save_failed'
     throw new HTTPError({ status: error instanceof TypeError ? 400 : message === 'channel_auth_failed' ? 422 : 502, message })
   }

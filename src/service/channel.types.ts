@@ -1,4 +1,12 @@
-export type ChannelKind = 'github' | 'gitlab' | 'feishu'
+import type {
+  ChatCapability,
+  ChatChannelConfig,
+  ChatConnectionStatus,
+  ChatObserverConfig,
+  ChatObserverCriteria,
+} from '@/types/chat'
+
+export type ChannelKind = 'github' | 'gitlab' | 'feishu' | 'qq'
 
 export interface ChannelConnection {
   readonly host: string | null
@@ -12,6 +20,13 @@ export interface ChannelConfiguration {
   commitName?: string
   commitEmail?: string
   token?: string
+  appId?: string
+  appSecret?: string
+  chatConfig?: Partial<Omit<ChatChannelConfig, 'observer'>> & {
+    observer?: Partial<Omit<ChatObserverConfig, 'criteria'>> & {
+      criteria?: Partial<ChatObserverCriteria>
+    }
+  }
 }
 
 export interface ChannelDrop {
@@ -23,6 +38,7 @@ export interface ChannelDrop {
 export interface ChannelView {
   id: string
   kind: ChannelKind
+  category: 'forge' | 'chat'
   name: string
   host: string | null
   enabled: boolean
@@ -37,4 +53,9 @@ export interface ChannelView {
   providerId: string
   lastDrop: ChannelDrop | null
   accounts: { id: string, channelId: string, role: 'bot' | 'admin', name: string, avatar: string | null, status: 'online' | 'offline', createdAt: string }[]
+  capabilities?: ChatCapability[]
+  appId?: string
+  chatConfig?: ChatChannelConfig
+  connectionStatus?: ChatConnectionStatus
+  connectionError?: string | null
 }
