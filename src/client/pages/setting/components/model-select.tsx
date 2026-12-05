@@ -81,7 +81,7 @@ export function ModelSelect({
   const id = useId()
   const anchorName = `--dsh-sm-model-${id.replaceAll(':', '')}`
 
-  const current: ModelSelectionValue | null = value ?? (catalog.default.provider && catalog.default.model ? catalog.default : null)
+  const current: ModelSelectionValue | null = value
   const accountProviderName = t('modelProviderAccount')
 
   const groups = useMemo(() => orderModelProviders(catalog.groups).map(group => ({
@@ -257,7 +257,7 @@ export function ModelSelect({
   }
 
   const choose = (selection: ModelSelectionValue): void => {
-    if (current?.provider === selection.provider && current.model === selection.model) {
+    if (current !== null && current.provider === selection.provider && current.model === selection.model) {
       closeAfterSelection()
       return
     }
@@ -370,17 +370,22 @@ export function ModelSelect({
   }
 
   const waiting = currentChoice === undefined && loading
+  const unset = value === null
   const modelLabel = waiting
     ? t('modelTriggerLoading')
-    : currentChoice?.model.name ?? current?.model ?? t('modelTriggerFallback')
+    : unset
+      ? t('modelTriggerUnset')
+      : currentChoice?.model.name ?? current?.model ?? t('modelTriggerFallback')
   const triggerTitle = effortLabel === undefined ? modelLabel : `${modelLabel} · ${effortLabel}`
   const triggerAria = waiting
     ? t('modelTriggerLoading')
-    : currentChoice === undefined
-      ? t('modelTriggerFallback')
-      : effortLabel === undefined
-        ? t('modelTriggerAria', { model: modelLabel })
-        : t('modelTriggerAriaEffort', { model: modelLabel, effort: effortLabel })
+    : unset
+      ? t('modelTriggerUnset')
+      : currentChoice === undefined
+        ? t('modelTriggerFallback')
+        : effortLabel === undefined
+          ? t('modelTriggerAria', { model: modelLabel })
+          : t('modelTriggerAriaEffort', { model: modelLabel, effort: effortLabel })
 
   const renderModelName = (model: CatalogModel, placement: 'trigger' | 'menu' | 'option'): ReactNode => {
     if (model.badge === undefined)

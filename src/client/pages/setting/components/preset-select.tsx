@@ -29,11 +29,13 @@ function presetCopy(preset: Pick<PresetOption, 'id' | 'name' | 'description'>, t
 
 export function PresetSelect({
   catalog,
+  value,
   pending,
   disabled = false,
   onSelect,
 }: {
   catalog: GetApiSupermeshAgentPresetResponse
+  value: string | null
   pending: boolean
   disabled?: boolean
   onSelect: (preset: string | null) => Promise<void>
@@ -42,13 +44,13 @@ export function PresetSelect({
   const [open, setOpen] = useState(false)
   const defaultPreset = catalog.presets.find(preset => preset.id === catalog.defaultId)
   const defaultName = defaultPreset ? presetCopy(defaultPreset, t).name : catalog.defaultId
-  const selectedPreset = catalog.selected ? catalog.presets.find(preset => preset.id === catalog.selected) : undefined
-  const isDefault = catalog.selected === null
+  const selectedPreset = value ? catalog.presets.find(preset => preset.id === value) : undefined
+  const isDefault = value === null
   const primaryLabel = isDefault
     ? defaultName
     : selectedPreset
       ? presetCopy(selectedPreset, t).name
-      : catalog.selected!
+      : value
 
   const items: MenuEntry[] = [
     {
@@ -86,7 +88,7 @@ export function PresetSelect({
       open={open}
       onClose={() => setOpen(false)}
       items={items}
-      selectedId={catalog.selected ?? ''}
+      selectedId={value ?? ''}
       onSelect={(id) => {
         setOpen(false)
         void onSelect(id === '' ? null : id)
