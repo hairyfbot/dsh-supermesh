@@ -1,10 +1,10 @@
-export type GetApiSupermeshProjectResponse = { session: { sessionId: null | string; status: "queued" | "running" | "idle" | "background" | "not_created" }; updatedAt: string; name: string; id: string; enabled: number; createdAt: string; workspaceId: string; directory: string; remoteUrl: null | string; orchestratorSessionId: null | string; available?: undefined | false | true; collection: null | { ok: false | true; reasons: string[]; collectedAt: string } }[];
-export type PostApiSupermeshProjectResponse = { updatedAt: string; name: string; id: string; enabled: number; createdAt: string; workspaceId: string; directory: string; remoteUrl: null | string; orchestratorSessionId: null | string }[];
-export type PatchApiSupermeshProjectidResponse = { updatedAt: string; name: string; id: string; enabled: number; createdAt: string; workspaceId: string; directory: string; remoteUrl: null | string; orchestratorSessionId: null | string };
+export type GetApiSupermeshProjectResponse = { session: { sessionId: null | string; status: "queued" | "running" | "idle" | "background" | "not_created" }; updatedAt: string; id: string; name: string; enabled: number; createdAt: string; workspaceId: string; directory: string; remoteUrl: null | string; orchestratorSessionId: null | string; available?: undefined | false | true; collection: null | { ok: false | true; reasons: string[]; collectedAt: string } }[];
+export type PostApiSupermeshProjectResponse = { updatedAt: string; id: string; name: string; enabled: number; createdAt: string; workspaceId: string; directory: string; remoteUrl: null | string; orchestratorSessionId: null | string }[];
+export type PatchApiSupermeshProjectidResponse = { updatedAt: string; id: string; name: string; enabled: number; createdAt: string; workspaceId: string; directory: string; remoteUrl: null | string; orchestratorSessionId: null | string };
 export type PutApiSupermeshProjectidSessionResponse = { sessionId: string };
 export type PostApiSupermeshProjectidOpeningResponse = { opened: true };
-export type PostApiSupermeshRepositoryResponse = { project: { updatedAt: string; name: string; id: string; enabled: number; createdAt: string; workspaceId: string; directory: string; remoteUrl: null | string; orchestratorSessionId: null | string }; workspaceId: string };
-export type GetApiSupermeshTicketResponse = { data: { channelName: null | string; projectName: null | string; activeSessionId: null | string; activeSessionStatus: null | string; latestTriggerRef: null | string; latestTriggerKind: null | string; updatedAt: string; description: null | string; status: "done" | "queued" | "running" | "idle" | "review" | "completed" | "cancelled"; id: string; createdAt: string; channelId: string; projectId: string; title: string; startedAt: null | string; endedAt: null | string; prUrl: null | string; prState: null | "closed" | "open" | "merged"; ciState: null | "pending" | "running" | "passing" | "failing"; paused: number; prepareError: null | string }[]; total: number; page: number; pageSize: number };
+export type PostApiSupermeshRepositoryResponse = { project: { updatedAt: string; id: string; name: string; enabled: number; createdAt: string; workspaceId: string; directory: string; remoteUrl: null | string; orchestratorSessionId: null | string }; workspaceId: string };
+export type GetApiSupermeshTicketResponse = { data: { channelName: null | string; projectName: null | string; activeSessionId: null | string; activeSessionStatus: null | string; latestTriggerRef: null | string; latestTriggerKind: null | string; updatedAt: string; id: string; createdAt: string; channelId: string; status: "done" | "queued" | "running" | "idle" | "review" | "completed" | "cancelled"; description: null | string; projectId: string; title: string; startedAt: null | string; endedAt: null | string; prUrl: null | string; prState: null | "closed" | "open" | "merged"; ciState: null | "pending" | "running" | "passing" | "failing"; paused: number; prepareError: null | string }[]; total: number; page: number; pageSize: number };
 export type GetApiSupermeshTicketQueryPage = undefined | string;
 export type GetApiSupermeshTicketQueryPageSize = undefined | string;
 export type GetApiSupermeshTicketQueryQuery = undefined | string;
@@ -17,20 +17,19 @@ export type GetApiSupermeshTicketCountQueryQuery = undefined | string;
 export type GetApiSupermeshTicketCountQueryChannel = undefined | string;
 export type GetApiSupermeshTicketCountQueryProjectId = undefined | string;
 export type GetApiSupermeshTicketCountQueryHasPrOnly = undefined | string;
-export type GetApiSupermeshTicketCurrentResponse = { updatedAt: string; description: null | string; status: "done" | "queued" | "running" | "idle" | "review" | "completed" | "cancelled"; id: string; createdAt: string; channelId: string; projectId: string; title: string; startedAt: null | string; endedAt: null | string; prUrl: null | string; prState: null | "closed" | "open" | "merged"; ciState: null | "pending" | "running" | "passing" | "failing"; paused: number; prepareError: null | string }[];
+export type GetApiSupermeshTicketCurrentResponse = { updatedAt: string; id: string; createdAt: string; channelId: string; status: "done" | "queued" | "running" | "idle" | "review" | "completed" | "cancelled"; description: null | string; projectId: string; title: string; startedAt: null | string; endedAt: null | string; prUrl: null | string; prState: null | "closed" | "open" | "merged"; ciState: null | "pending" | "running" | "passing" | "failing"; paused: number; prepareError: null | string }[];
 export type GetApiSupermeshTicketidResponse = {
-  ticket: { updatedAt: string; description: null | string; status: "done" | "queued" | "running" | "idle" | "review" | "completed" | "cancelled"; id: string; createdAt: string; channelId: string; projectId: string; title: string; startedAt: null | string; endedAt: null | string; prUrl: null | string; prState: null | "closed" | "open" | "merged"; ciState: null | "pending" | "running" | "passing" | "failing"; paused: number; prepareError: null | string };
-  project: null | { updatedAt: string; name: string; id: string; enabled: number; createdAt: string; workspaceId: string; directory: string; remoteUrl: null | string; orchestratorSessionId: null | string };
-  executions: { status: "queued" | "running" | "ended"; id: string; createdAt: string; title: null | string; ticketId: string; startedAt: null | string; endedAt: null | string; endedReason: null | "completed" | "stopped" | "failed" | "restarted"; branch: null | string; worktree: null | string; reportState: null | "failed" | "progress" | "ready" | "dropped"; report: null | string; reportAt: null | string; backgroundUntil: null | string; recoveryNote: null | string }[];
+  ticket: { updatedAt: string; id: string; createdAt: string; channelId: string; status: "done" | "queued" | "running" | "idle" | "review" | "completed" | "cancelled"; description: null | string; projectId: string; title: string; startedAt: null | string; endedAt: null | string; prUrl: null | string; prState: null | "closed" | "open" | "merged"; ciState: null | "pending" | "running" | "passing" | "failing"; paused: number; prepareError: null | string };
+  project: null | { updatedAt: string; id: string; name: string; enabled: number; createdAt: string; workspaceId: string; directory: string; remoteUrl: null | string; orchestratorSessionId: null | string };
+  executions: { id: string; createdAt: string; status: "queued" | "running" | "ended"; title: null | string; ticketId: string; startedAt: null | string; endedAt: null | string; endedReason: null | "completed" | "stopped" | "failed" | "restarted"; branch: null | string; worktree: null | string; reportState: null | "failed" | "progress" | "ready" | "dropped"; report: null | string; reportAt: null | string; backgroundUntil: null | string; recoveryNote: null | string }[];
   dependencies: { createdAt: string; kind: "depends" | "relates"; ticketId: string; relatedId: string }[];
   subscriptions: { createdAt: string; threadId: string; ticketId: string }[];
-  topics: { updatedAt: string; url: null | string; id: string; createdAt: string; channelId: string; kind: "issue" | "pull" | "chat" | "ci"; projectId: null | string; title: string; refId: string; triage: "pending" | "claimed" | "ignored"; triagedAt: null | string }[];
-  triggers: { at: string; url: null | string; text: string; id: string; channelId: string; kind: "push" | "ci" | "comment" | "open" | "close"; ref: null | string; threadId: string; actorName: null | string; human: number; mentioned: number }[];
+  topics: { updatedAt: string; id: string; createdAt: string; channelId: string; kind: "issue" | "pull" | "chat" | "ci"; projectId: null | string; title: string; url: null | string; refId: string; triage: "pending" | "claimed" | "ignored"; triagedAt: null | string }[];
+  triggers: { at: string; id: string; channelId: string; kind: "push" | "ci" | "comment" | "open" | "close"; ref: null | string; text: string; threadId: string; actorName: null | string; human: number; mentioned: number; url: null | string }[];
   inbox: {
-    status: "pending" | "done" | "stalled";
-    message: string;
     id: string;
     createdAt: string;
+    status: "pending" | "done" | "stalled";
     kind: "trigger" | "ticket" | "ask" | "notice";
     seq: number;
     type: "main" | "project" | "supervisor" | "user";
@@ -38,6 +37,7 @@ export type GetApiSupermeshTicketidResponse = {
     supervisorId: null | string;
     origin: "main" | "project" | "supervisor" | "worker" | "channel" | "system";
     title: null | string;
+    message: string;
     doneAt: null | string;
     deliveryAttempts: number;
     deliveryError: null | string;
@@ -55,12 +55,11 @@ export type GetApiSupermeshTicketidResponse = {
     workerId: null | string;
   }[];
 };
-export type PatchApiSupermeshTicketidResponse = undefined | { updatedAt: string; description: null | string; status: "done" | "queued" | "running" | "idle" | "review" | "completed" | "cancelled"; id: string; createdAt: string; channelId: string; projectId: string; title: string; startedAt: null | string; endedAt: null | string; prUrl: null | string; prState: null | "closed" | "open" | "merged"; ciState: null | "pending" | "running" | "passing" | "failing"; paused: number; prepareError: null | string };
+export type PatchApiSupermeshTicketidResponse = undefined | { updatedAt: string; id: string; createdAt: string; channelId: string; status: "done" | "queued" | "running" | "idle" | "review" | "completed" | "cancelled"; description: null | string; projectId: string; title: string; startedAt: null | string; endedAt: null | string; prUrl: null | string; prState: null | "closed" | "open" | "merged"; ciState: null | "pending" | "running" | "passing" | "failing"; paused: number; prepareError: null | string };
 export type PostApiSupermeshAskidAnswerResponse = {
-  status: "pending" | "done" | "stalled";
-  message: string;
   id: string;
   createdAt: string;
+  status: "pending" | "done" | "stalled";
   kind: "trigger" | "ticket" | "ask" | "notice";
   seq: number;
   type: "main" | "project" | "supervisor" | "user";
@@ -68,6 +67,7 @@ export type PostApiSupermeshAskidAnswerResponse = {
   supervisorId: null | string;
   origin: "main" | "project" | "supervisor" | "worker" | "channel" | "system";
   title: null | string;
+  message: string;
   doneAt: null | string;
   deliveryAttempts: number;
   deliveryError: null | string;
@@ -84,18 +84,17 @@ export type PostApiSupermeshAskidAnswerResponse = {
   ticketId: null | string;
   workerId: null | string;
 };
-export type GetApiSupermeshWorkerResponse = { status: "queued" | "running" | "ended"; id: string; createdAt: string; title: null | string; ticketId: string; startedAt: null | string; endedAt: null | string; endedReason: null | "completed" | "stopped" | "failed" | "restarted"; branch: null | string; worktree: null | string; reportState: null | "failed" | "progress" | "ready" | "dropped"; report: null | string; reportAt: null | string; backgroundUntil: null | string; recoveryNote: null | string }[];
-export type GetApiSupermeshSupervisorResponse = { status: "active" | "closed"; id: string; createdAt: string; title: string; sessionId: null | string; reason: string; closedAt: null | string }[];
+export type GetApiSupermeshWorkerResponse = { id: string; createdAt: string; status: "queued" | "running" | "ended"; title: null | string; ticketId: string; startedAt: null | string; endedAt: null | string; endedReason: null | "completed" | "stopped" | "failed" | "restarted"; branch: null | string; worktree: null | string; reportState: null | "failed" | "progress" | "ready" | "dropped"; report: null | string; reportAt: null | string; backgroundUntil: null | string; recoveryNote: null | string }[];
+export type GetApiSupermeshSupervisorResponse = { id: string; createdAt: string; status: "active" | "closed"; title: string; sessionId: null | string; reason: string; closedAt: null | string }[];
 export type GetApiSupermeshScopeResponse = { createdAt: string; supervisorId: string; ticketId: string }[];
 export type GetApiSupermeshNodeResponse = ({ id: string; kind: string; label: null | string; status: "queued" | "running" | "ended"; projectId: string; ticketId: string; sessionId: null | string } | { id: string; kind: string; label: string; status: string; projectId: null | string; ticketId: null | string; sessionId: null | string })[];
 export type GetApiSupermeshEdgeResponse = { source: string; target: string; kind: string }[];
 export type GetApiSupermeshGroupResponse = { id: string; label: string; sessionId: null | string; nodeIds: string[] }[];
 export type GetApiSupermeshStatusResponse = { state: string; reason: null | string };
 export type GetApiSupermeshMessageResponse = {
-  status: "pending" | "done" | "stalled";
-  message: string;
   id: string;
   createdAt: string;
+  status: "pending" | "done" | "stalled";
   kind: "trigger" | "ticket" | "ask" | "notice";
   seq: number;
   type: "main" | "project" | "supervisor" | "user";
@@ -103,6 +102,7 @@ export type GetApiSupermeshMessageResponse = {
   supervisorId: null | string;
   origin: "main" | "project" | "supervisor" | "worker" | "channel" | "system";
   title: null | string;
+  message: string;
   doneAt: null | string;
   deliveryAttempts: number;
   deliveryError: null | string;
@@ -120,10 +120,10 @@ export type GetApiSupermeshMessageResponse = {
   workerId: null | string;
 }[];
 export type GetApiSupermeshPendingResponse = {
-  status: "pending" | "done" | "stalled";
-  message: string;
+  approval?: undefined | { askId: string; channelId: "feishu" | "qq"; threadId: string; triggerId: string; chatId?: undefined | string; question: string; title?: undefined | string; projectId?: undefined | string; summary?: undefined | string; status: "pending" | "approved" | "rejected"; decidedBy?: undefined | string; decidedOrigin?: undefined | "channel" | "web"; decidedAt?: undefined | string; remoteMessageId?: undefined | string; createdAt: string };
   id: string;
   createdAt: string;
+  status: "pending" | "done" | "stalled";
   kind: "trigger" | "ticket" | "ask" | "notice";
   seq: number;
   type: "main" | "project" | "supervisor" | "user";
@@ -131,6 +131,7 @@ export type GetApiSupermeshPendingResponse = {
   supervisorId: null | string;
   origin: "main" | "project" | "supervisor" | "worker" | "channel" | "system";
   title: null | string;
+  message: string;
   doneAt: null | string;
   deliveryAttempts: number;
   deliveryError: null | string;
@@ -148,10 +149,9 @@ export type GetApiSupermeshPendingResponse = {
   workerId: null | string;
 }[];
 export type GetApiSupermeshDeliveryResponse = {
-  status: "pending" | "done" | "stalled";
-  message: string;
   id: string;
   createdAt: string;
+  status: "pending" | "done" | "stalled";
   kind: "trigger" | "ticket" | "ask" | "notice";
   seq: number;
   type: "main" | "project" | "supervisor" | "user";
@@ -159,6 +159,7 @@ export type GetApiSupermeshDeliveryResponse = {
   supervisorId: null | string;
   origin: "main" | "project" | "supervisor" | "worker" | "channel" | "system";
   title: null | string;
+  message: string;
   doneAt: null | string;
   deliveryAttempts: number;
   deliveryError: null | string;
@@ -175,8 +176,8 @@ export type GetApiSupermeshDeliveryResponse = {
   ticketId: null | string;
   workerId: null | string;
 }[];
-export type GetApiSupermeshThreadResponse = { updatedAt: string; url: null | string; id: string; createdAt: string; channelId: string; kind: "issue" | "pull" | "chat" | "ci"; projectId: null | string; title: string; refId: string; triage: "pending" | "claimed" | "ignored"; triagedAt: null | string }[];
-export type GetApiSupermeshTriggerResponse = { at: string; url: null | string; text: string; id: string; channelId: string; kind: "push" | "ci" | "comment" | "open" | "close"; ref: null | string; threadId: string; actorName: null | string; human: number; mentioned: number }[];
+export type GetApiSupermeshThreadResponse = { updatedAt: string; id: string; createdAt: string; channelId: string; kind: "issue" | "pull" | "chat" | "ci"; projectId: null | string; title: string; url: null | string; refId: string; triage: "pending" | "claimed" | "ignored"; triagedAt: null | string }[];
+export type GetApiSupermeshTriggerResponse = { at: string; id: string; channelId: string; kind: "push" | "ci" | "comment" | "open" | "close"; ref: null | string; text: string; threadId: string; actorName: null | string; human: number; mentioned: number; url: null | string }[];
 export type GetApiSupermeshTopicResponse = {
   data: {
     latest: { id: string; channel: string; kind: "push" | "ci" | "comment" | "open" | "close"; actor: string; human: false | true; mentioned: false | true; text: string; at: string; ref?: undefined | string; url?: undefined | string; thread: { id: string; kind: "issue" | "pull" | "chat" | "ci"; ref: string; title: string; triage: "pending" | "claimed" | "ignored"; project?: undefined | string; url?: undefined | string }; tickets: string[]; deliveries: { target: "main" | "project" | "supervisor" | "user"; project?: undefined | string; status: "pending" | "done" | "stalled"; read: false | true; attempts?: undefined | number; error?: undefined | string }[] };
@@ -199,16 +200,340 @@ export type GetApiSupermeshTopicCountQueryChannel = undefined | string;
 export type GetApiSupermeshTopicCountQueryKind = undefined | string;
 export type GetApiSupermeshTopicCountQueryMentionedOnly = undefined | string;
 export type GetApiSupermeshSubscriptionResponse = { createdAt: string; threadId: string; ticketId: string }[];
-export type GetApiSupermeshChannelResponse = { id: string; kind: "github" | "gitlab" | "feishu"; name: string; host: null | string; enabled: false | true; createdAt: string; configured: false | true; supported: false | true; hasCredential: false | true; status: "online" | "offline" | "unsupported" | "unconfigured" | "disabled"; commitName: string; commitEmail: string; commitEmailSuggestion: string; providerId: string; lastDrop: null | { reason: string; actor: string; at: string }; accounts: { id: string; channelId: string; role: "bot" | "admin"; name: string; avatar: null | string; status: "online" | "offline"; createdAt: string }[] }[];
-export type PutApiSupermeshChannelidConfigurationResponse = { channel: { id: string; kind: "github" | "gitlab" | "feishu"; name: string; host: null | string; enabled: false | true; createdAt: string; configured: false | true; supported: false | true; hasCredential: false | true; status: "online" | "offline" | "unsupported" | "unconfigured" | "disabled"; commitName: string; commitEmail: string; commitEmailSuggestion: string; providerId: string; lastDrop: null | { reason: string; actor: string; at: string }; accounts: { id: string; channelId: string; role: "bot" | "admin"; name: string; avatar: null | string; status: "online" | "offline"; createdAt: string }[] } };
-export type DeleteApiSupermeshChannelidCredentialResponse = { channel: { id: string; kind: "github" | "gitlab" | "feishu"; name: string; host: null | string; enabled: false | true; createdAt: string; configured: false | true; supported: false | true; hasCredential: false | true; status: "online" | "offline" | "unsupported" | "unconfigured" | "disabled"; commitName: string; commitEmail: string; commitEmailSuggestion: string; providerId: string; lastDrop: null | { reason: string; actor: string; at: string }; accounts: { id: string; channelId: string; role: "bot" | "admin"; name: string; avatar: null | string; status: "online" | "offline"; createdAt: string }[] } };
-export type PostApiSupermeshChannelidAuthenticationResponse = { id: string; channelId: string; status: "pending" | "failed" | "succeeded"; output: string; verificationUri?: undefined | string; userCode?: undefined | string; error?: undefined | string; account?: undefined | { login: string } };
-export type GetApiSupermeshChannelidAuthenticationauthenticationIdResponse = { id: string; channelId: string; status: "pending" | "failed" | "succeeded"; output: string; verificationUri?: undefined | string; userCode?: undefined | string; error?: undefined | string; account?: undefined | { login: string } };
-export type GetApiSupermeshSettingResponse = { models: { main: null | { provider: string; model: string; reasoningEffort?: undefined | string }; project: null | { provider: string; model: string; reasoningEffort?: undefined | string }; supervisor: null | { provider: string; model: string; reasoningEffort?: undefined | string }; worker: null | { provider: string; model: string; reasoningEffort?: undefined | string } }; workerPreset: null | string; administrators: string[]; inferred: "off" | "observe" | "auto"; maxWorkers: number; backgroundLimitMinutes: number; autoMerge: false | true; autoMergeMaxLines: number; autoArchiveWorkers: false | true; deliveryMaxAttempts: number; deliveryRetryCeilingSeconds: number; collectIntervalSeconds: number; updatedAt: string };
-export type PatchApiSupermeshSettingResponse = { models: { main: null | { provider: string; model: string; reasoningEffort?: undefined | string }; project: null | { provider: string; model: string; reasoningEffort?: undefined | string }; supervisor: null | { provider: string; model: string; reasoningEffort?: undefined | string }; worker: null | { provider: string; model: string; reasoningEffort?: undefined | string } }; workerPreset: null | string; administrators: string[]; inferred: "off" | "observe" | "auto"; maxWorkers: number; backgroundLimitMinutes: number; autoMerge: false | true; autoMergeMaxLines: number; autoArchiveWorkers: false | true; deliveryMaxAttempts: number; deliveryRetryCeilingSeconds: number; collectIntervalSeconds: number; updatedAt: string };
-export type GetApiSupermeshAgentModelResponse = { main: null | { provider: string; model: string; reasoningEffort?: undefined | string }; project: null | { provider: string; model: string; reasoningEffort?: undefined | string }; supervisor: null | { provider: string; model: string; reasoningEffort?: undefined | string }; worker: null | { provider: string; model: string; reasoningEffort?: undefined | string } };
-export type PatchApiSupermeshAgentModelResponse = { main: null | { provider: string; model: string; reasoningEffort?: undefined | string }; project: null | { provider: string; model: string; reasoningEffort?: undefined | string }; supervisor: null | { provider: string; model: string; reasoningEffort?: undefined | string }; worker: null | { provider: string; model: string; reasoningEffort?: undefined | string } };
-export type GetApiSupermeshAgentModelCatalogResponse = { default: { provider: string; model: string; reasoningEffort?: undefined | string }; routableProviders: string[]; groups: { id: string; name: string; models: { id: string; name: string; description?: undefined | string; reasoning?: undefined | { efforts: { id: string; name: string; description?: undefined | string }[]; defaultEffort?: undefined | string }; badge?: undefined | { text: string | { en: string; [key: string]: string }; tone: "info" | "neutral" | "success" | "warning" } }[] }[]; failures: { id: string; name: string; message: string }[] };
+export type GetApiSupermeshChannelResponse = {
+  id: string;
+  kind: "github" | "gitlab" | "feishu" | "qq";
+  category: "chat" | "forge";
+  name: string;
+  host: null | string;
+  enabled: false | true;
+  createdAt: string;
+  configured: false | true;
+  supported: false | true;
+  hasCredential: false | true;
+  status: "online" | "offline" | "unsupported" | "unconfigured" | "disabled";
+  commitName: string;
+  commitEmail: string;
+  commitEmailSuggestion: string;
+  providerId: string;
+  lastDrop: null | { reason: string; actor: string; at: string };
+  accounts: { id: string; channelId: string; role: "bot" | "admin"; name: string; avatar: null | string; status: "online" | "offline"; createdAt: string }[];
+  capabilities?: undefined | ("thread" | "text" | "mention" | "quote" | "history" | "interactive_card" | "inline_keyboard" | "image_attachment" | "qr_bind" | "streaming")[];
+  appId?: undefined | string;
+  chatConfig?:
+    | undefined
+    | {
+        groupListenMode: "all" | "allowlist";
+        groups: { chatId: string; name?: undefined | string; enabled?: undefined | false | true; directEnabled?: undefined | false | true; passiveGroupEnabled?: undefined | false | true; passiveIntervalSeconds?: undefined | number; passiveMessageCount?: undefined | number; passiveTicketPolicy?: undefined | "require_approval" | "auto_create"; defaultProjectId?: undefined | string; observerCriteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }[];
+        access: { allowUsers: string[]; denyUsers: string[] };
+        observer: { enabled: false | true; quietSeconds: number; forceMessageCount: number; forceWaitSeconds: number; cooldownSeconds: number; hourlyBudget: number; criteria: { instructions: string; focusTopics: string[]; ignoreTopics: string[] } };
+        updatedAt?: undefined | string;
+        directEnabled: false | true;
+        passiveGroupEnabled: false | true;
+        passiveIntervalSeconds: number;
+        passiveMessageCount: number;
+        passiveTicketPolicy: "require_approval" | "auto_create";
+      };
+  connectionStatus?: undefined | "error" | "disconnected" | "connecting" | "connected";
+  connectionError?: undefined | null | string;
+}[];
+export type PutApiSupermeshChannelidConfigurationResponse = {
+  channel: {
+    id: string;
+    kind: "github" | "gitlab" | "feishu" | "qq";
+    category: "chat" | "forge";
+    name: string;
+    host: null | string;
+    enabled: false | true;
+    createdAt: string;
+    configured: false | true;
+    supported: false | true;
+    hasCredential: false | true;
+    status: "online" | "offline" | "unsupported" | "unconfigured" | "disabled";
+    commitName: string;
+    commitEmail: string;
+    commitEmailSuggestion: string;
+    providerId: string;
+    lastDrop: null | { reason: string; actor: string; at: string };
+    accounts: { id: string; channelId: string; role: "bot" | "admin"; name: string; avatar: null | string; status: "online" | "offline"; createdAt: string }[];
+    capabilities?: undefined | ("thread" | "text" | "mention" | "quote" | "history" | "interactive_card" | "inline_keyboard" | "image_attachment" | "qr_bind" | "streaming")[];
+    appId?: undefined | string;
+    chatConfig?:
+      | undefined
+      | {
+          groupListenMode: "all" | "allowlist";
+          groups: { chatId: string; name?: undefined | string; enabled?: undefined | false | true; directEnabled?: undefined | false | true; passiveGroupEnabled?: undefined | false | true; passiveIntervalSeconds?: undefined | number; passiveMessageCount?: undefined | number; passiveTicketPolicy?: undefined | "require_approval" | "auto_create"; defaultProjectId?: undefined | string; observerCriteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }[];
+          access: { allowUsers: string[]; denyUsers: string[] };
+          observer: { enabled: false | true; quietSeconds: number; forceMessageCount: number; forceWaitSeconds: number; cooldownSeconds: number; hourlyBudget: number; criteria: { instructions: string; focusTopics: string[]; ignoreTopics: string[] } };
+          updatedAt?: undefined | string;
+          directEnabled: false | true;
+          passiveGroupEnabled: false | true;
+          passiveIntervalSeconds: number;
+          passiveMessageCount: number;
+          passiveTicketPolicy: "require_approval" | "auto_create";
+        };
+    connectionStatus?: undefined | "error" | "disconnected" | "connecting" | "connected";
+    connectionError?: undefined | null | string;
+  };
+};
+export type DeleteApiSupermeshChannelidCredentialResponse = {
+  channel: {
+    id: string;
+    kind: "github" | "gitlab" | "feishu" | "qq";
+    category: "chat" | "forge";
+    name: string;
+    host: null | string;
+    enabled: false | true;
+    createdAt: string;
+    configured: false | true;
+    supported: false | true;
+    hasCredential: false | true;
+    status: "online" | "offline" | "unsupported" | "unconfigured" | "disabled";
+    commitName: string;
+    commitEmail: string;
+    commitEmailSuggestion: string;
+    providerId: string;
+    lastDrop: null | { reason: string; actor: string; at: string };
+    accounts: { id: string; channelId: string; role: "bot" | "admin"; name: string; avatar: null | string; status: "online" | "offline"; createdAt: string }[];
+    capabilities?: undefined | ("thread" | "text" | "mention" | "quote" | "history" | "interactive_card" | "inline_keyboard" | "image_attachment" | "qr_bind" | "streaming")[];
+    appId?: undefined | string;
+    chatConfig?:
+      | undefined
+      | {
+          groupListenMode: "all" | "allowlist";
+          groups: { chatId: string; name?: undefined | string; enabled?: undefined | false | true; directEnabled?: undefined | false | true; passiveGroupEnabled?: undefined | false | true; passiveIntervalSeconds?: undefined | number; passiveMessageCount?: undefined | number; passiveTicketPolicy?: undefined | "require_approval" | "auto_create"; defaultProjectId?: undefined | string; observerCriteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }[];
+          access: { allowUsers: string[]; denyUsers: string[] };
+          observer: { enabled: false | true; quietSeconds: number; forceMessageCount: number; forceWaitSeconds: number; cooldownSeconds: number; hourlyBudget: number; criteria: { instructions: string; focusTopics: string[]; ignoreTopics: string[] } };
+          updatedAt?: undefined | string;
+          directEnabled: false | true;
+          passiveGroupEnabled: false | true;
+          passiveIntervalSeconds: number;
+          passiveMessageCount: number;
+          passiveTicketPolicy: "require_approval" | "auto_create";
+        };
+    connectionStatus?: undefined | "error" | "disconnected" | "connecting" | "connected";
+    connectionError?: undefined | null | string;
+  };
+};
+export type PostApiSupermeshChannelidAuthenticationResponse = { id: string; channelId: string; status: "pending" | "failed" | "succeeded"; output: string; verificationUri?: undefined | string; userCode?: undefined | string; qrCodeDataUrl?: undefined | string; qrUrl?: undefined | string; error?: undefined | string; account?: undefined | { login: string } };
+export type GetApiSupermeshChannelidAuthenticationauthenticationIdResponse = { id: string; channelId: string; status: "pending" | "failed" | "succeeded"; output: string; verificationUri?: undefined | string; userCode?: undefined | string; qrCodeDataUrl?: undefined | string; qrUrl?: undefined | string; error?: undefined | string; account?: undefined | { login: string } };
+export type GetApiSupermeshChatRoomResponse = {
+  channels: { channelId: "feishu" | "qq"; name: string; enabled: false | true; connectionStatus: "error" | "disconnected" | "connecting" | "connected"; observerEnabled: false | true; budget: { used: number; limit: number; remaining: null | number; windowResetAt: null | string }; criteria: { instructions: string; focusTopics: string[]; ignoreTopics: string[] } }[];
+  rooms: {
+    channelId: "feishu" | "qq";
+    chatId: string;
+    scope: "group" | "direct";
+    title: string;
+    configured: false | true;
+    listened: false | true;
+    passiveGroupEnabled: false | true;
+    passiveTicketPolicy: "require_approval" | "auto_create";
+    defaultProjectId?: undefined | string;
+    archivedCount: number;
+    lastMessageAt?: undefined | string;
+    lastMessagePreview?: undefined | string;
+    lastSenderName?: undefined | string;
+    live: {
+      phase: "idle" | "buffered" | "evaluating" | "disabled" | "cooldown";
+      evaluating?: undefined | { startedAt: string; messageCount: number; triggerReason: "count" | "interval" | "force_count" | "force_wait" | "manual" };
+      bufferedCount: number;
+      firstBufferedAt?: undefined | string;
+      lastBufferedAt?: undefined | string;
+      readinessReason: "count" | "interval" | "force_count" | "force_wait" | "empty" | "below_threshold" | "quiet_debounce";
+      nextEvaluateAt?: undefined | null | string;
+      cooldownUntil?: undefined | null | string;
+      lastRun?:
+        | undefined
+        | { id: string; channelId: "feishu" | "qq"; chatId: string; chatTitle?: undefined | string; startedAt: string; finishedAt: string; durationMs: number; triggerReason: "count" | "interval" | "force_count" | "force_wait" | "manual"; messageCount: number; fromMessageId?: undefined | string; toMessageId?: undefined | string; fromAt?: undefined | string; toAt?: undefined | string; model?: undefined | string; outcome: "error" | "ignore" | "notify" | "suppressed"; verdict?: undefined | "ignore" | "notify"; urgency?: undefined | "normal" | "urgent"; suppressionReason?: undefined | string; title?: undefined | string; summary?: undefined | string; keyQuotes?: undefined | string[]; reason: string; triggerId?: undefined | string; threadId?: undefined | string; error?: undefined | string };
+    };
+  }[];
+};
+export type GetApiSupermeshChatRoomQueryChannel = undefined | string;
+export type GetApiSupermeshChatRoomQueryScope = undefined | string;
+export type GetApiSupermeshChatRoomQueryQuery = undefined | string;
+export type GetApiSupermeshChatRoomchannelIdchatIdResponse = {
+  room: {
+    channelId: "feishu" | "qq";
+    chatId: string;
+    scope: "group" | "direct";
+    title: string;
+    configured: false | true;
+    listened: false | true;
+    passiveGroupEnabled: false | true;
+    passiveTicketPolicy: "require_approval" | "auto_create";
+    defaultProjectId?: undefined | string;
+    archivedCount: number;
+    lastMessageAt?: undefined | string;
+    lastMessagePreview?: undefined | string;
+    lastSenderName?: undefined | string;
+    live: {
+      phase: "idle" | "buffered" | "evaluating" | "disabled" | "cooldown";
+      evaluating?: undefined | { startedAt: string; messageCount: number; triggerReason: "count" | "interval" | "force_count" | "force_wait" | "manual" };
+      bufferedCount: number;
+      firstBufferedAt?: undefined | string;
+      lastBufferedAt?: undefined | string;
+      readinessReason: "count" | "interval" | "force_count" | "force_wait" | "empty" | "below_threshold" | "quiet_debounce";
+      nextEvaluateAt?: undefined | null | string;
+      cooldownUntil?: undefined | null | string;
+      lastRun?:
+        | undefined
+        | { id: string; channelId: "feishu" | "qq"; chatId: string; chatTitle?: undefined | string; startedAt: string; finishedAt: string; durationMs: number; triggerReason: "count" | "interval" | "force_count" | "force_wait" | "manual"; messageCount: number; fromMessageId?: undefined | string; toMessageId?: undefined | string; fromAt?: undefined | string; toAt?: undefined | string; model?: undefined | string; outcome: "error" | "ignore" | "notify" | "suppressed"; verdict?: undefined | "ignore" | "notify"; urgency?: undefined | "normal" | "urgent"; suppressionReason?: undefined | string; title?: undefined | string; summary?: undefined | string; keyQuotes?: undefined | string[]; reason: string; triggerId?: undefined | string; threadId?: undefined | string; error?: undefined | string };
+    };
+  };
+  channel: { channelId: "feishu" | "qq"; name: string; enabled: false | true; connectionStatus: "error" | "disconnected" | "connecting" | "connected"; observerEnabled: false | true; budget: { used: number; limit: number; remaining: null | number; windowResetAt: null | string }; criteria: { instructions: string; focusTopics: string[]; ignoreTopics: string[] } };
+  policy: { directEnabled: false | true; passiveGroupEnabled: false | true; passiveIntervalSeconds: number; passiveMessageCount: number; passiveTicketPolicy: "require_approval" | "auto_create"; defaultProjectId?: undefined | string; observer: { enabled: false | true; quietSeconds: number; forceMessageCount: number; forceWaitSeconds: number; cooldownSeconds: number; hourlyBudget: number } };
+  rules: {
+    channelCriteria: { instructions: string; focusTopics: string[]; ignoreTopics: string[] };
+    groupCriteria: { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] };
+    effectiveCriteria: { instructions: string; focusTopics: string[]; ignoreTopics: string[] };
+    inheritedFocusTopics: string[];
+    ownFocusTopics: string[];
+    inheritedIgnoreTopics: string[];
+    ownIgnoreTopics: string[];
+    changes: { id: string; channelId: "feishu" | "qq"; chatId?: undefined | string; scope: "channel" | "group"; actor: "main" | "human"; reason: string; at: string; before: { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] }; after: { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }[];
+  };
+  totalMessages: number;
+  dismissedCount: number;
+  messages: { messageId: string; senderId: string; senderName: string; isBot: false | true; text: string; createdAt: string; status: "bot" | "direct" | "buffered" | "dismissed" | "notified" | "archived"; kind?: undefined | "ask" | "notice" | "approval"; imagePaths?: undefined | string[]; replyToMessageId?: undefined | string; rootId?: undefined | string; dismissedReason?: undefined | string; runId?: undefined | string; runTitle?: undefined | string; triggerId?: undefined | string; threadId?: undefined | string }[];
+  runs: { id: string; channelId: "feishu" | "qq"; chatId: string; chatTitle?: undefined | string; startedAt: string; finishedAt: string; durationMs: number; triggerReason: "count" | "interval" | "force_count" | "force_wait" | "manual"; messageCount: number; fromMessageId?: undefined | string; toMessageId?: undefined | string; fromAt?: undefined | string; toAt?: undefined | string; model?: undefined | string; outcome: "error" | "ignore" | "notify" | "suppressed"; verdict?: undefined | "ignore" | "notify"; urgency?: undefined | "normal" | "urgent"; suppressionReason?: undefined | string; title?: undefined | string; summary?: undefined | string; keyQuotes?: undefined | string[]; reason: string; triggerId?: undefined | string; threadId?: undefined | string; error?: undefined | string }[];
+};
+export type GetApiSupermeshChatRoomchannelIdchatIdQueryQuery = undefined | string;
+export type GetApiSupermeshChatRoomchannelIdchatIdQueryStatus = undefined | string;
+export type GetApiSupermeshChatRoomchannelIdchatIdQueryIncludeDismissed = undefined | string;
+export type PostApiSupermeshChatRoomchannelIdchatIdObserveResponse = {
+  status: "ignored" | "error" | "suppressed" | "triggered" | "empty_buffer";
+  run?:
+    | undefined
+    | { id: string; channelId: "feishu" | "qq"; chatId: string; chatTitle?: undefined | string; startedAt: string; finishedAt: string; durationMs: number; triggerReason: "count" | "interval" | "force_count" | "force_wait" | "manual"; messageCount: number; fromMessageId?: undefined | string; toMessageId?: undefined | string; fromAt?: undefined | string; toAt?: undefined | string; model?: undefined | string; outcome: "error" | "ignore" | "notify" | "suppressed"; verdict?: undefined | "ignore" | "notify"; urgency?: undefined | "normal" | "urgent"; suppressionReason?: undefined | string; title?: undefined | string; summary?: undefined | string; keyQuotes?: undefined | string[]; reason: string; triggerId?: undefined | string; threadId?: undefined | string; error?: undefined | string };
+  triggerId?: undefined | string;
+  threadId?: undefined | string;
+  reason?: undefined | string;
+};
+export type PatchApiSupermeshChatObserverCriteriaResponse = {
+  change: { id: string; channelId: "feishu" | "qq"; chatId?: undefined | string; scope: "channel" | "group"; actor: "main" | "human"; reason: string; at: string; before: { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] }; after: { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } };
+  notes?: undefined | string[];
+  channelId: "feishu" | "qq";
+  name: string;
+  channelEnabled: false | true;
+  connectionStatus: "error" | "disconnected" | "connecting" | "connected";
+  observerEnabled: false | true;
+  budget: { used: number; limit: number; remaining: null | number; windowResetAt: null | string };
+  criteria: { instructions: string; focusTopics: string[]; ignoreTopics: string[] };
+  groups: {
+    chatId: string;
+    name?: undefined | string;
+    enabled: false | true;
+    passiveGroupEnabled: false | true;
+    defaultProjectId?: undefined | string;
+    observerCriteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] };
+    effectiveCriteria: { instructions: string; focusTopics: string[]; ignoreTopics: string[] };
+    live?:
+      | undefined
+      | {
+          phase: "idle" | "buffered" | "evaluating" | "disabled" | "cooldown";
+          evaluating?: undefined | { startedAt: string; messageCount: number; triggerReason: "count" | "interval" | "force_count" | "force_wait" | "manual" };
+          bufferedCount: number;
+          firstBufferedAt?: undefined | string;
+          lastBufferedAt?: undefined | string;
+          readinessReason: "count" | "interval" | "force_count" | "force_wait" | "empty" | "below_threshold" | "quiet_debounce";
+          nextEvaluateAt?: undefined | null | string;
+          cooldownUntil?: undefined | null | string;
+          lastRun?:
+            | undefined
+            | { id: string; channelId: "feishu" | "qq"; chatId: string; chatTitle?: undefined | string; startedAt: string; finishedAt: string; durationMs: number; triggerReason: "count" | "interval" | "force_count" | "force_wait" | "manual"; messageCount: number; fromMessageId?: undefined | string; toMessageId?: undefined | string; fromAt?: undefined | string; toAt?: undefined | string; model?: undefined | string; outcome: "error" | "ignore" | "notify" | "suppressed"; verdict?: undefined | "ignore" | "notify"; urgency?: undefined | "normal" | "urgent"; suppressionReason?: undefined | string; title?: undefined | string; summary?: undefined | string; keyQuotes?: undefined | string[]; reason: string; triggerId?: undefined | string; threadId?: undefined | string; error?: undefined | string };
+        };
+  }[];
+  targetGroup?:
+    | undefined
+    | null
+    | {
+        chatId: string;
+        name?: undefined | string;
+        enabled: false | true;
+        passiveGroupEnabled: false | true;
+        defaultProjectId?: undefined | string;
+        observerCriteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] };
+        effectiveCriteria: { instructions: string; focusTopics: string[]; ignoreTopics: string[] };
+        live?:
+          | undefined
+          | {
+              phase: "idle" | "buffered" | "evaluating" | "disabled" | "cooldown";
+              evaluating?: undefined | { startedAt: string; messageCount: number; triggerReason: "count" | "interval" | "force_count" | "force_wait" | "manual" };
+              bufferedCount: number;
+              firstBufferedAt?: undefined | string;
+              lastBufferedAt?: undefined | string;
+              readinessReason: "count" | "interval" | "force_count" | "force_wait" | "empty" | "below_threshold" | "quiet_debounce";
+              nextEvaluateAt?: undefined | null | string;
+              cooldownUntil?: undefined | null | string;
+              lastRun?:
+                | undefined
+                | {
+                    id: string;
+                    channelId: "feishu" | "qq";
+                    chatId: string;
+                    chatTitle?: undefined | string;
+                    startedAt: string;
+                    finishedAt: string;
+                    durationMs: number;
+                    triggerReason: "count" | "interval" | "force_count" | "force_wait" | "manual";
+                    messageCount: number;
+                    fromMessageId?: undefined | string;
+                    toMessageId?: undefined | string;
+                    fromAt?: undefined | string;
+                    toAt?: undefined | string;
+                    model?: undefined | string;
+                    outcome: "error" | "ignore" | "notify" | "suppressed";
+                    verdict?: undefined | "ignore" | "notify";
+                    urgency?: undefined | "normal" | "urgent";
+                    suppressionReason?: undefined | string;
+                    title?: undefined | string;
+                    summary?: undefined | string;
+                    keyQuotes?: undefined | string[];
+                    reason: string;
+                    triggerId?: undefined | string;
+                    threadId?: undefined | string;
+                    error?: undefined | string;
+                  };
+            };
+      };
+  recentRuns?:
+    | undefined
+    | { id: string; channelId: "feishu" | "qq"; chatId: string; chatTitle?: undefined | string; startedAt: string; finishedAt: string; durationMs: number; triggerReason: "count" | "interval" | "force_count" | "force_wait" | "manual"; messageCount: number; fromMessageId?: undefined | string; toMessageId?: undefined | string; fromAt?: undefined | string; toAt?: undefined | string; model?: undefined | string; outcome: "error" | "ignore" | "notify" | "suppressed"; verdict?: undefined | "ignore" | "notify"; urgency?: undefined | "normal" | "urgent"; suppressionReason?: undefined | string; title?: undefined | string; summary?: undefined | string; keyQuotes?: undefined | string[]; reason: string; triggerId?: undefined | string; threadId?: undefined | string; error?: undefined | string }[];
+  recentChanges: { id: string; channelId: "feishu" | "qq"; chatId?: undefined | string; scope: "channel" | "group"; actor: "main" | "human"; reason: string; at: string; before: { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] }; after: { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }[];
+};
+export type GetApiSupermeshSettingResponse = {
+  models: { main: null | { provider: string; model: string; reasoningEffort?: undefined | string }; project: null | { provider: string; model: string; reasoningEffort?: undefined | string }; supervisor: null | { provider: string; model: string; reasoningEffort?: undefined | string }; worker: null | { provider: string; model: string; reasoningEffort?: undefined | string }; observer: null | { provider: string; model: string; reasoningEffort?: undefined | string } };
+  workerPreset: null | string;
+  administrators: string[];
+  inferred: "off" | "observe" | "auto";
+  maxWorkers: number;
+  backgroundLimitMinutes: number;
+  autoMerge: false | true;
+  autoMergeMaxLines: number;
+  autoArchiveWorkers: false | true;
+  deliveryMaxAttempts: number;
+  deliveryRetryCeilingSeconds: number;
+  collectIntervalSeconds: number;
+  updatedAt: string;
+};
+export type PatchApiSupermeshSettingResponse = {
+  models: { main: null | { provider: string; model: string; reasoningEffort?: undefined | string }; project: null | { provider: string; model: string; reasoningEffort?: undefined | string }; supervisor: null | { provider: string; model: string; reasoningEffort?: undefined | string }; worker: null | { provider: string; model: string; reasoningEffort?: undefined | string }; observer: null | { provider: string; model: string; reasoningEffort?: undefined | string } };
+  workerPreset: null | string;
+  administrators: string[];
+  inferred: "off" | "observe" | "auto";
+  maxWorkers: number;
+  backgroundLimitMinutes: number;
+  autoMerge: false | true;
+  autoMergeMaxLines: number;
+  autoArchiveWorkers: false | true;
+  deliveryMaxAttempts: number;
+  deliveryRetryCeilingSeconds: number;
+  collectIntervalSeconds: number;
+  updatedAt: string;
+};
+export type GetApiSupermeshAgentModelResponse = { main: null | { provider: string; model: string; reasoningEffort?: undefined | string }; project: null | { provider: string; model: string; reasoningEffort?: undefined | string }; supervisor: null | { provider: string; model: string; reasoningEffort?: undefined | string }; worker: null | { provider: string; model: string; reasoningEffort?: undefined | string }; observer: null | { provider: string; model: string; reasoningEffort?: undefined | string } };
+export type PatchApiSupermeshAgentModelResponse = { main: null | { provider: string; model: string; reasoningEffort?: undefined | string }; project: null | { provider: string; model: string; reasoningEffort?: undefined | string }; supervisor: null | { provider: string; model: string; reasoningEffort?: undefined | string }; worker: null | { provider: string; model: string; reasoningEffort?: undefined | string }; observer: null | { provider: string; model: string; reasoningEffort?: undefined | string } };
+export type GetApiSupermeshAgentModelCatalogResponse = { default: { provider: string; model: string; reasoningEffort?: undefined | string }; routableProviders: string[]; groups: { id: string; name: string; models: { id: string; name: string; description?: undefined | string; reasoning?: undefined | { efforts: { id: string; name: string; description?: undefined | string }[]; defaultEffort?: undefined | string }; badge?: undefined | { text: string | { en: string; [key: string]: string }; tone: "info" | "success" | "warning" | "neutral" } }[] }[]; failures: { id: string; name: string; message: string }[] };
 export type GetApiSupermeshAgentPresetResponse = { selected: null | string; defaultId: string; presets: { id: string; isDefault: false | true; name?: undefined | string; description?: undefined | string; broken?: undefined | string }[] };
 export type PatchApiSupermeshAgentPresetResponse = { selected: null | string };
 export type PutApiSupermeshSessionMainResponse = { sessionId: string };
@@ -223,10 +548,9 @@ export type GetApiSupermeshSessionidMailboxResponse = {
     messages: {
       thread?: undefined | { id: string; kind: "issue" | "pull" | "chat" | "ci"; refId: string; title: string; url: null | string; triage: "pending" | "claimed" | "ignored"; projectId: null | string; repository: null | string; project: null | { id: string; name: string; enabled: false | true } };
       trigger?: undefined | { kind: string; actorName: null | string; human: false | true; mentioned: false | true; strength: "explicit" | "inferred" | "self" };
-      status: "pending" | "done" | "stalled";
-      message: string;
       id: string;
       createdAt: string;
+      status: "pending" | "done" | "stalled";
       kind: "trigger" | "ticket" | "ask" | "notice";
       seq: number;
       type: "main" | "project" | "supervisor" | "user";
@@ -234,6 +558,7 @@ export type GetApiSupermeshSessionidMailboxResponse = {
       supervisorId: null | string;
       origin: "main" | "project" | "supervisor" | "worker" | "channel" | "system";
       title: null | string;
+      message: string;
       doneAt: null | string;
       deliveryAttempts: number;
       deliveryError: null | string;
@@ -267,7 +592,8 @@ export interface PatchApiSupermeshTicketidBody {
   reason?: undefined | string;
 }
 export interface PostApiSupermeshAskidAnswerBody {
-  answer: string;
+  answer?: undefined | string;
+  decision?: undefined | "approve" | "reject";
 }
 export interface PutApiSupermeshChannelidConfigurationBody {
   host?: undefined | string;
@@ -275,13 +601,44 @@ export interface PutApiSupermeshChannelidConfigurationBody {
   commitName?: undefined | string;
   commitEmail?: undefined | string;
   token?: undefined | string;
+  appId?: undefined | string;
+  appSecret?: undefined | string;
+  chatConfig?:
+    | undefined
+    | ({
+        updatedAt?: undefined | string;
+        passiveIntervalSeconds?: undefined | number;
+        passiveMessageCount?: undefined | number;
+        directEnabled?: undefined | false | true;
+        passiveGroupEnabled?: undefined | false | true;
+        passiveTicketPolicy?: undefined | "require_approval" | "auto_create";
+        access?: undefined | { allowUsers: string[]; denyUsers: string[] };
+        groupListenMode?: undefined | "all" | "allowlist";
+        groups?: undefined | { chatId: string; name?: undefined | string; enabled?: undefined | false | true; directEnabled?: undefined | false | true; passiveGroupEnabled?: undefined | false | true; passiveIntervalSeconds?: undefined | number; passiveMessageCount?: undefined | number; passiveTicketPolicy?: undefined | "require_approval" | "auto_create"; defaultProjectId?: undefined | string; observerCriteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }[];
+      } & { observer?: undefined | ({ enabled?: undefined | false | true; quietSeconds?: undefined | number; forceMessageCount?: undefined | number; forceWaitSeconds?: undefined | number; cooldownSeconds?: undefined | number; hourlyBudget?: undefined | number } & { criteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }) });
 }
 export interface PostApiSupermeshChannelidAuthenticationBody {
   host?: undefined | string;
 }
+export interface PatchApiSupermeshChatObserverCriteriaBody {
+  channelId?: undefined | "feishu" | "qq";
+  threadId?: undefined | string;
+  reason?: undefined | string;
+  chatId?: undefined | string;
+  scope?: undefined | "channel" | "group";
+  instructions?: undefined | string;
+  focusTopics?: undefined | string[];
+  ignoreTopics?: undefined | string[];
+  addFocusTopics?: undefined | string[];
+  removeFocusTopics?: undefined | string[];
+  replaceFocusTopics?: undefined | string[];
+  addIgnoreTopics?: undefined | string[];
+  removeIgnoreTopics?: undefined | string[];
+  replaceIgnoreTopics?: undefined | string[];
+}
 export interface PatchApiSupermeshSettingBody {
   inferred?: undefined | "off" | "observe" | "auto";
-  models?: undefined | { main: null | { provider: string; model: string; reasoningEffort?: undefined | string }; project: null | { provider: string; model: string; reasoningEffort?: undefined | string }; supervisor: null | { provider: string; model: string; reasoningEffort?: undefined | string }; worker: null | { provider: string; model: string; reasoningEffort?: undefined | string } };
+  models?: undefined | { main: null | { provider: string; model: string; reasoningEffort?: undefined | string }; project: null | { provider: string; model: string; reasoningEffort?: undefined | string }; supervisor: null | { provider: string; model: string; reasoningEffort?: undefined | string }; worker: null | { provider: string; model: string; reasoningEffort?: undefined | string }; observer: null | { provider: string; model: string; reasoningEffort?: undefined | string } };
   workerPreset?: undefined | null | string;
   administrators?: undefined | string[];
   maxWorkers?: undefined | number;
@@ -294,7 +651,7 @@ export interface PatchApiSupermeshSettingBody {
   collectIntervalSeconds?: undefined | number;
 }
 export interface PatchApiSupermeshAgentModelBody {
-  role: "main" | "project" | "supervisor" | "worker";
+  role: "main" | "project" | "supervisor" | "worker" | "observer";
   provider: string;
   model: string;
   reasoningEffort?: undefined | string;
@@ -365,6 +722,24 @@ export interface PostApiSupermeshChannelidAuthenticationPath {
 export interface GetApiSupermeshChannelidAuthenticationauthenticationIdPath {
   id: string;
   authenticationId: string;
+}
+export interface GetApiSupermeshChatRoomQuery {
+  channel?: GetApiSupermeshChatRoomQueryChannel;
+  scope?: GetApiSupermeshChatRoomQueryScope;
+  query?: GetApiSupermeshChatRoomQueryQuery;
+}
+export interface GetApiSupermeshChatRoomchannelIdchatIdPath {
+  channelId: string;
+  chatId: string;
+}
+export interface GetApiSupermeshChatRoomchannelIdchatIdQuery {
+  query?: GetApiSupermeshChatRoomchannelIdchatIdQueryQuery;
+  status?: GetApiSupermeshChatRoomchannelIdchatIdQueryStatus;
+  includeDismissed?: GetApiSupermeshChatRoomchannelIdchatIdQueryIncludeDismissed;
+}
+export interface PostApiSupermeshChatRoomchannelIdchatIdObservePath {
+  channelId: string;
+  chatId: string;
 }
 export interface GetApiSupermeshSessionidContextPath {
   id: string;

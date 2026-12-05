@@ -45,7 +45,7 @@ export const STATUSES = {
 } as const
 
 export function sourceHref(channel: string, url?: string): string | undefined {
-  if (channel === 'feishu' || !url || !URL.canParse(url))
+  if (channel === 'feishu' || channel === 'qq' || !url || !URL.canParse(url))
     return undefined
   const parsed = new URL(url)
   return ['http:', 'https:'].includes(parsed.protocol) && !parsed.username && !parsed.password ? parsed.href : undefined

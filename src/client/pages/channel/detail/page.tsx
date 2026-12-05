@@ -8,6 +8,7 @@ import { useTranslation } from '@/client/hooks/use-translation'
 import { FeishuDetail } from '@/client/pages/channel/detail/components/feishu'
 import { GithubDetail } from '@/client/pages/channel/detail/components/github'
 import { GitlabDetail } from '@/client/pages/channel/detail/components/gitlab'
+import { QqDetail } from '@/client/pages/channel/detail/components/qq'
 
 export function ChannelDetail(): ReactNode {
   const { t } = useTranslation()
@@ -20,6 +21,7 @@ export function ChannelDetail(): ReactNode {
         <Case cond="github"><GithubDetail /></Case>
         <Case cond="gitlab"><GitlabDetail /></Case>
         <Case cond="feishu"><FeishuDetail /></Case>
+        <Case cond="qq"><QqDetail /></Case>
         <Case cond={null}><Empty compact title={t('channelMissing')} /></Case>
       </Switch>
     </section>

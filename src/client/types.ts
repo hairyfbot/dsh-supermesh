@@ -1,7 +1,7 @@
 import type { DshSupermeshKey } from '@/client/locale'
 
 export type OverviewView = 'recent' | 'hierarchy'
-export type OverviewChannelKind = 'github' | 'feishu' | 'gitlab'
+export type OverviewChannelKind = 'github' | 'feishu' | 'gitlab' | 'qq'
 
 export interface OverviewChannel {
   kind: OverviewChannelKind

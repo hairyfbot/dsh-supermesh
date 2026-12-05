@@ -21,7 +21,7 @@ export function Filters(): ReactNode {
       .map(item => ({ id: item.id, label: item.name })),
   ]
   const menus: { key: 'channel' | 'projectId' | 'status', label: string, items: { id: string, label: string }[] }[] = [
-    { key: 'channel', label: t('triggerChannelFilter'), items: [{ id: 'all', label: t('triggerAllChannels') }, { id: 'github', label: 'GitHub' }, { id: 'gitlab', label: 'GitLab' }, { id: 'feishu', label: t('triggerFeishu') }] },
+    { key: 'channel', label: t('triggerChannelFilter'), items: [{ id: 'all', label: t('triggerAllChannels') }, { id: 'github', label: 'GitHub' }, { id: 'gitlab', label: 'GitLab' }, { id: 'feishu', label: t('triggerFeishu') }, { id: 'qq', label: t('triggerQq') }] },
     { key: 'projectId', label: t('ticketProjectFilter'), items: projectItems },
     { key: 'status', label: t('ticketStatusFilter'), items: TICKET_STATUS_OPTIONS.map(option => ({ id: option.id, label: t(option.label) })) },
   ]
