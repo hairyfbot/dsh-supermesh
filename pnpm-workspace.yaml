@@ -23,6 +23,7 @@ allowBuilds:
   esbuild: true
   playwright: true
   prisma: true
+  protobufjs: false
   simple-git-hooks: true
 catalogs:
   chat:
