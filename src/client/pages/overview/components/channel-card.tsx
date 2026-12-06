@@ -11,7 +11,10 @@ import { SummaryCard } from '@/client/pages/overview/components/summary-card'
 export function ChannelCard({ onMore }: { onMore: () => void }): ReactNode {
   const { t } = useTranslation()
   const { data: channels, isLoading, error } = useQuery({ queryKey: keys.channel, queryFn: () => getApiSupermeshChannel() })
-  const items = (channels ?? []).map(channel => ({ kind: channel.kind, name: channel.name, connected: channel.status === 'online' }))
+  const items = (channels ?? [])
+    .map(channel => ({ kind: channel.kind, name: channel.name, connected: channel.status === 'online' }))
+    .sort((left, right) => Number(right.connected) - Number(left.connected))
+  const displayed = items.slice(0, 3)
   return (
     <SummaryCard title={t('overviewChannels')} meta={`${items.filter(channel => channel.connected).length}/${items.length}`} icon={<ChannelsIcon width={18} height={18} className="shrink-0" />} actionLabel={t('overviewMoreChannels')} onMore={onMore}>
       {error
@@ -19,7 +22,7 @@ export function ChannelCard({ onMore }: { onMore: () => void }): ReactNode {
         : isLoading
           ? <p role="status" className="mt-auto text-xs leading-5 text-(--dsw-alias-label-tertiary)">加载中…</p>
           : items.length
-            ? <div className="mt-auto grid min-h-[83px] grid-cols-4 gap-2">{items.slice(0, 4).map(channel => <ChannelTile key={channel.kind} channel={channel} />)}</div>
+            ? <div className="mt-auto grid min-h-[83px] grid-cols-3 gap-2">{displayed.map(channel => <ChannelTile key={channel.kind} channel={channel} />)}</div>
             : <Empty title={t('overviewChannelsEmpty')} description={t('overviewChannelsEmptyDescription')} icon={<ChannelsIcon width={24} height={24} />} />}
       <p className="mt-auto pt-3 text-xs leading-5 text-(--dsw-alias-label-tertiary)">{t('overviewOtherChannel')}</p>
     </SummaryCard>

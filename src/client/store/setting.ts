@@ -12,7 +12,7 @@ export interface RuntimeSettings {
   deliveryRetryCeilingSeconds: number
 }
 
-export type Section = 'general' | 'projects' | 'agents' | 'execution' | 'delivery'
+export type Section = 'general' | 'chat' | 'projects' | 'agents' | 'execution' | 'delivery'
 
 export const GROUPS = {
   execution: ['maxWorkers', 'backgroundLimitMinutes', 'autoMerge', 'autoMergeMaxLines'],

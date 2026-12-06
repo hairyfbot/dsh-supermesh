@@ -5,6 +5,7 @@ import type { InferredMode } from '@/types/admission'
 import {
   IconAgentPresetOutlineRegular,
   IconBranchOutlineRegular,
+  IconNewChatOutlineRegular,
   IconSendOutlineRegular,
   IconSettingsOutlineRegular,
   IconSlidersTwoOutlineRegular,
@@ -17,6 +18,7 @@ import { keys } from '@/client/config/query-keys'
 import { useActions, useStore } from '@/client/hooks/use-store'
 import { useTranslation } from '@/client/hooks/use-translation'
 import { Agents } from '@/client/pages/setting/components/agents'
+import { ChatTriggerSettings } from '@/client/pages/setting/components/chat-triggers'
 import { General } from '@/client/pages/setting/components/general'
 import { Projects } from '@/client/pages/setting/components/projects'
 import { Runtime } from '@/client/pages/setting/components/runtime'
@@ -106,12 +108,13 @@ export function Setting(): ReactNode {
   const notices = { saved: 'settingSaved', refreshed: 'settingRefreshed', project: 'settingProjectSaved' } as const
   const sections = [
     { value: 'general', label: 'settingGeneral', icon: IconSettingsOutlineRegular },
+    { value: 'chat', label: 'settingChat', icon: IconNewChatOutlineRegular },
     { value: 'projects', label: 'settingProjects', icon: IconBranchOutlineRegular },
     { value: 'agents', label: 'settingAgents', icon: IconAgentPresetOutlineRegular },
     { value: 'execution', label: 'settingExecution', icon: IconSlidersTwoOutlineRegular },
     { value: 'delivery', label: 'settingDelivery', icon: IconSendOutlineRegular },
   ] as const
-  const dirty = { general: generalDirty, projects: false, agents: false, execution: executionDirty, delivery: deliveryDirty }
+  const dirty = { general: generalDirty, chat: false, projects: false, agents: false, execution: executionDirty, delivery: deliveryDirty }
 
   let content: ReactNode
   if (activeSection === 'projects') {
@@ -119,6 +122,9 @@ export function Setting(): ReactNode {
   }
   else if (activeSection === 'agents') {
     content = <Agents onNotice={() => setNotice('saved')} />
+  }
+  else if (activeSection === 'chat') {
+    content = <ChatTriggerSettings />
   }
   else if (setting.error) {
     content = <p role="alert" className="m-0 text-xs leading-5 text-(--dsw-alias-state-error-primary)">{setting.error.message || '设置加载失败'}</p>
