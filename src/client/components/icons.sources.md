@@ -8,6 +8,7 @@ Downloaded on 2026-11-14 from the immutable revisions below. All components live
 | FeishuIcon | [feishu.svg](https://raw.githubusercontent.com/macula-projects/macula-cloud/48ef77a1179c7928a52ad2a1eb128772e3fca354/macula-cloud-iam/src/main/resources/static/iam/icons/feishu.svg) | Apache-2.0 |
 | GitLabIcon | [gitlab-icon.svg](https://raw.githubusercontent.com/gilbarbara/logos/b9edc65f8946027cb5e2fe6c772e914cf3649fba/logos/gitlab-icon.svg) | CC0-1.0 |
 | QQIcon | [tencentqq.svg](https://raw.githubusercontent.com/simple-icons/simple-icons/cd796c98565fc466923fc1128b962e133fa3c612/icons/tencentqq.svg) | CC0-1.0 |
+| WeChatIcon | [wechat.svg](https://raw.githubusercontent.com/simple-icons/simple-icons/cd796c98565fc466923fc1128b962e133fa3c612/icons/wechat.svg) | CC0-1.0 |
 | CheckIcon | [check.svg](https://raw.githubusercontent.com/lucide-icons/lucide/55782beff3a0133df79c417eb68f96e8f19e2404/icons/check.svg) | ISC / MIT |
 | ChannelsIcon | [radio-tower.svg](https://raw.githubusercontent.com/lucide-icons/lucide/55782beff3a0133df79c417eb68f96e8f19e2404/icons/radio-tower.svg) | ISC / MIT |
 | ActivityIcon | [activity.svg](https://raw.githubusercontent.com/lucide-icons/lucide/55782beff3a0133df79c417eb68f96e8f19e2404/icons/activity.svg) | ISC / MIT |

@@ -8,7 +8,7 @@ import type {
 } from '@/channel/_shared/types'
 import type { ArchivedChatMessage } from '@/channel/chat/archive'
 import type { BufferedChatMessage, PassiveGroupBufferState } from '@/channel/chat/buffer'
-import type { ResolvedChatGroupPolicy } from '@/channel/chat/config'
+import type { ChatAccessDecision, ResolvedChatGroupPolicy } from '@/channel/chat/config'
 import type {
   ChatChannelDeps,
   ChatChannelInstance,
@@ -220,6 +220,7 @@ class BoundedFifoSet {
 }
 
 export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): ChatChannelInstance {
+  const isPrivateOnly = hasDriverCapability(driver.capabilities, 'private_only')
   const ownMessageIds = new BoundedFifoSet(driver.id, OWN_MESSAGES_STATE_KEY, FIFO_LIMIT)
   const seenInboundIds = new BoundedFifoSet(driver.id, SEEN_INBOUND_STATE_KEY, FIFO_LIMIT)
   const budgetTracker = new HourlyBudgetTracker({ channelId: driver.id, stateKey: 'observer_budget' })
@@ -413,7 +414,7 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
     threadId: string,
     quotedIds: readonly string[],
     effectiveMentioned: boolean,
-    config: Awaited<ReturnType<ChatChannelDeps['loadConfig']>>,
+    config: Awaited<ReturnType<ChatChannelDeps['loadConfig']>> | undefined,
   ): Promise<ChatInboundOutcome | null> {
     const parsed = parseApprovalTextReply(message.text)
 
@@ -1438,6 +1439,8 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
   }
 
   async function tickPassiveFlush(nowMs = Date.now()): Promise<string[]> {
+    if (isPrivateOnly)
+      return []
     if (!(await isEnabled()))
       return []
     const config = await deps.loadConfig()
@@ -1487,14 +1490,14 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
         return { ok: true, status: 'already_decided', summary: existing }
       }
     }
-    const config = await deps.loadConfig()
+    const config = isPrivateOnly ? undefined : await deps.loadConfig()
     if (action.senderId && action.chatId) {
-      const access = checkUserAccess(config, action.senderId)
+      const access: ChatAccessDecision = config ? checkUserAccess(config, action.senderId) : { allowed: true, denied: false }
       const extracted = action.threadId ? extractChatScopeAndId(driver.id, action.threadId) : undefined
       await recordChatKnownMember(driver.id, {
         senderId: action.senderId,
         senderName: action.senderName || action.senderId,
-        scope: extracted?.scope ?? 'group',
+        scope: extracted?.scope ?? (isPrivateOnly ? 'direct' : 'group'),
         chatId: action.chatId,
         lastSeenAt: normalizeIsoTimestamp(action.createdAt),
         ...(!access.allowed ? { lastDroppedReason: access.reason ?? 'user_not_allowed' } : {}),
@@ -1538,8 +1541,11 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
     if (message.isBot)
       return { action: 'ignored', reason: 'bot_message' }
 
+    if (isPrivateOnly && message.scope !== 'direct')
+      return { action: 'ignored', reason: 'group_unsupported' }
+
     const config = await deps.loadConfig()
-    if (message.scope === 'group' && !isGroupListened(config, message.chatId))
+    if (!isPrivateOnly && message.scope === 'group' && !isGroupListened(config, message.chatId))
       return { action: 'ignored', reason: 'group_not_listened' }
 
     const quotedIds = [message.replyToMessageId, message.parentId].filter((id): id is string => Boolean(id))
@@ -1549,7 +1555,7 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
 
     const resolvedRef = defaultThreadRef(message)
     const threadId = `${driver.id}:${resolvedRef.refId}`
-    const access = checkUserAccess(config, message.senderId)
+    const access: ChatAccessDecision = isPrivateOnly ? { allowed: true, denied: false } : checkUserAccess(config, message.senderId)
     const actorLabel = access.account || message.senderName || message.senderId
     const seenAt = normalizeIsoTimestamp(message.createdAt)
 
@@ -1572,7 +1578,7 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
       return { action: 'dropped', reason, threadId }
     }
 
-    const answered = await tryResolveAnswerOrApproval(message, threadId, quotedIds, effectiveMentioned, config)
+    const answered = await tryResolveAnswerOrApproval(message, threadId, quotedIds, effectiveMentioned, isPrivateOnly ? undefined : config)
     if (answered) {
       if (message.text.trim()) {
         const answeredAt = normalizeIsoTimestamp(message.createdAt)
@@ -1603,9 +1609,11 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
 
     if (effectiveMentioned) {
       const groupPolicy = message.scope === 'group' ? resolveGroupPolicy(config, message.chatId) : undefined
-      const directAllowed = message.scope === 'direct'
-        ? config.directEnabled
-        : groupPolicy!.directEnabled
+      const directAllowed = isPrivateOnly
+        ? true
+        : message.scope === 'direct'
+          ? config.directEnabled
+          : groupPolicy!.directEnabled
       if (!directAllowed)
         return { action: 'ignored', reason: 'direct_disabled', threadId }
 

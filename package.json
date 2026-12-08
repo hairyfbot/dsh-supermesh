@@ -103,6 +103,7 @@
     "@larksuiteoapi/node-sdk": "catalog:chat",
     "@tencent-connect/qqbot-connector": "catalog:chat",
     "@tencent-connect/qqbot-nodejs": "catalog:chat",
+    "@wechatbot/wechatbot": "catalog:chat",
     "croner": "catalog:utils",
     "dsh-client-hoist": "catalog:utils",
     "dsh-h3": "catalog:utils",

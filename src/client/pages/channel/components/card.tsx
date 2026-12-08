@@ -3,7 +3,7 @@ import type { OverviewChannelKind } from '@/client/types'
 import { Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useQuery } from '@tanstack/react-query'
 import { getApiSupermeshChannel } from '@/client/apis'
-import { FeishuIcon, GitHubIcon, GitLabIcon, QQIcon } from '@/client/components/icons'
+import { FeishuIcon, GitHubIcon, GitLabIcon, QQIcon, WeChatIcon } from '@/client/components/icons'
 import { keys } from '@/client/config/query-keys'
 import { useActions } from '@/client/hooks/use-store'
 import { useTranslation } from '@/client/hooks/use-translation'
@@ -17,9 +17,9 @@ export function Card({ kind }: { kind: OverviewChannelKind }): ReactNode {
   const configured = channel?.configured ?? Boolean(channel?.accounts.length)
   const unsupported = channel?.supported === false || channel?.status === 'unsupported'
   const status = t(!configured ? 'channelNotConfigured' : unsupported ? 'channelUnsupported' : connected ? 'channelConnected' : channel?.status === 'disabled' ? 'channelDisabled' : 'overviewDisconnected')
-  const name = channel?.name ?? { github: 'GitHub', feishu: '飞书', gitlab: 'GitLab', qq: 'QQ' }[kind]
-  const Icon = { github: GitHubIcon, gitlab: GitLabIcon, feishu: FeishuIcon, qq: QQIcon }[kind]
-  const description = { github: 'channelGithubDescription', gitlab: 'channelGitlabDescription', feishu: 'channelFeishuDescription', qq: 'channelQqDescription' } as const
+  const name = channel?.name ?? { github: 'GitHub', feishu: '飞书', gitlab: 'GitLab', qq: 'QQ', wechat: '微信' }[kind]
+  const Icon = { github: GitHubIcon, gitlab: GitLabIcon, feishu: FeishuIcon, qq: QQIcon, wechat: WeChatIcon }[kind]
+  const description = { github: 'channelGithubDescription', gitlab: 'channelGitlabDescription', feishu: 'channelFeishuDescription', qq: 'channelQqDescription', wechat: 'channelWechatDescription' } as const
   return (
     <button type="button" onClick={() => openChannel(kind)} aria-label={`${name} · ${t('channelSettings')}`} className="group flex min-h-48 min-w-0 cursor-pointer flex-col gap-4 rounded-2xl border border-(--dsw-alias-border-l3) bg-(--dsw-alias-bg-layer-1) p-5 text-left font-[inherit] outline-none transition-colors hover:border-(--dsw-alias-border-l1) hover:bg-(--dsw-alias-card-fill) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--dsw-alias-state-business-primary)">
       <span className="flex w-full items-center justify-between gap-3">

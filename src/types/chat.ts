@@ -1,4 +1,4 @@
-export type ChatChannelId = 'feishu' | 'qq'
+export type ChatChannelId = 'feishu' | 'qq' | 'wechat'
 
 export type ChatCapability
   = | 'text'
@@ -11,6 +11,7 @@ export type ChatCapability
     | 'image_attachment'
     | 'qr_bind'
     | 'streaming'
+    | 'private_only'
 
 export type ChatScope = 'group' | 'direct'
 

@@ -21,6 +21,7 @@ const presets = [
   { id: 'gitlab', name: 'GitLab' },
   { id: 'feishu', name: '飞书' },
   { id: 'qq', name: 'QQ' },
+  { id: 'wechat', name: '微信' },
 ] as const
 
 let writing: Promise<unknown> = Promise.resolve()

@@ -1,7 +1,7 @@
 import type { ChatRoomDetailResult } from '@/service/chat.types'
 import type { ChatMessageStatus } from '@/types/chat'
 import { defineHandler, getQuery, getRouterParam, HTTPError } from 'h3'
-import { isChatChannelId } from '@/channel/chat'
+import { isChatChannelId, isPrivateChatChannel } from '@/channel/chat'
 import { chat } from '@/service/chat'
 
 const MESSAGE_STATUSES = new Set<string>(['all', 'buffered', 'dismissed', 'notified', 'direct', 'followed', 'bot', 'archived'])
@@ -16,7 +16,7 @@ export default defineHandler(async (event): Promise<ChatRoomDetailResult> => {
   catch {
     chatId = rawChatId.trim()
   }
-  if (!isChatChannelId(channelId))
+  if (!isChatChannelId(channelId) || isPrivateChatChannel(channelId))
     throw new HTTPError({ status: 400, message: 'channel_unsupported' })
   if (!chatId)
     throw new HTTPError({ status: 400, message: 'invalid_chat_id' })

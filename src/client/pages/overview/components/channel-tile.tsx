@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react'
 import type { OverviewChannel } from '@/client/types'
-import { CheckIcon, FeishuIcon, GitHubIcon, GitLabIcon, QQIcon } from '@/client/components/icons'
+import { CheckIcon, FeishuIcon, GitHubIcon, GitLabIcon, QQIcon, WeChatIcon } from '@/client/components/icons'
 import { useTranslation } from '@/client/hooks/use-translation'
 
 export function ChannelTile({ channel }: { channel: OverviewChannel }): ReactNode {
   const { t } = useTranslation()
-  const Icon = { github: GitHubIcon, feishu: FeishuIcon, gitlab: GitLabIcon, qq: QQIcon }[channel.kind]
+  const Icon = { github: GitHubIcon, feishu: FeishuIcon, gitlab: GitLabIcon, qq: QQIcon, wechat: WeChatIcon }[channel.kind]
   return (
     <div className={`relative flex min-w-0 flex-col items-center justify-center gap-3 rounded-xl py-3.5 ${channel.connected ? 'bg-(--dsw-alias-card-fill)' : 'text-(--dsw-alias-label-tertiary)'}`}>
       <Icon width={27} height={27} className={channel.connected ? '' : 'opacity-50'} />

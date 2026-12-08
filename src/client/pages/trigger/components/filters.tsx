@@ -11,7 +11,7 @@ export function Filters(): ReactNode {
   const { setTriggerFilters, resetTriggerFilters, setTriggerFilterMenu } = useActions()
   const active = filters.query.trim() || filters.channel !== 'all' || filters.status !== 'all' || filters.kind !== 'all' || filters.mentionedOnly
   const menus: { key: 'channel' | 'kind' | 'status', label: string, items: { id: string, label: string }[] }[] = [
-    { key: 'channel', label: t('triggerChannelFilter'), items: [{ id: 'all', label: t('triggerAllChannels') }, { id: 'github', label: 'GitHub' }, { id: 'gitlab', label: 'GitLab' }, { id: 'feishu', label: t('triggerFeishu') }, { id: 'qq', label: t('triggerQq') }] },
+    { key: 'channel', label: t('triggerChannelFilter'), items: [{ id: 'all', label: t('triggerAllChannels') }, { id: 'github', label: 'GitHub' }, { id: 'gitlab', label: 'GitLab' }, { id: 'feishu', label: t('triggerFeishu') }, { id: 'qq', label: t('triggerQq') }, { id: 'wechat', label: t('triggerWechat') }] },
     { key: 'kind', label: t('triggerKindFilter'), items: [{ id: 'all', label: t('triggerAllKinds') }, ...Object.entries(KINDS).map(([id, label]) => ({ id, label: t(label) }))] },
     { key: 'status', label: t('triggerStatusFilter'), items: [{ id: 'all', label: t('triggerAllStatuses') }, ...Object.entries(STATUSES).map(([id, status]) => ({ id, label: t(status.label) }))] },
   ]
