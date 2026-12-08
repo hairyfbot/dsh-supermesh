@@ -4,6 +4,7 @@ import type { ChatHistoryItem, ChatReadOptions } from '@/channel/chat/types'
 import type {
   ChatChannelId,
   ChatDismissedRange,
+  ChatKnownMember,
   ChatObserverCriteria,
   ChatObserverCriteriaChangeRecord,
   ChatObserverRunRecord,
@@ -20,9 +21,11 @@ export const MAX_DISMISSED_RANGES = 100
 export const MAX_SEARCH_REGEX_LENGTH = 200
 export const MAX_OBSERVER_RUNS = 100
 export const MAX_OBSERVER_CRITERIA_CHANGES = 50
+export const MAX_KNOWN_MEMBERS = 500
 
 const ARCHIVE_KEY_PREFIX = 'chat_archive:'
 const ROOM_META_KEY_PREFIX = 'chat_meta:'
+const KNOWN_MEMBERS_KEY = 'chat_members'
 const WATERMARK_KEY_PREFIX = 'observer_watermark:'
 const DISMISSED_KEY_PREFIX = 'chat_dismissed:'
 const OBSERVER_RUNS_KEY_PREFIX = 'observer_runs:'
@@ -832,4 +835,154 @@ export function renderChatHistoryItems(
   }
 
   return items
+}
+
+function parseKnownMembers(raw: string): ChatKnownMember[] {
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed))
+      return []
+    const items: ChatKnownMember[] = []
+    for (const entry of parsed) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry))
+        continue
+      const obj = entry as Record<string, unknown>
+      const senderId = typeof obj.senderId === 'string' ? obj.senderId.trim() : ''
+      const chatId = typeof obj.chatId === 'string' ? obj.chatId.trim() : ''
+      if (!senderId || !chatId)
+        continue
+      const senderName = typeof obj.senderName === 'string' && obj.senderName.trim() ? obj.senderName.trim() : senderId
+      const scope: ChatScope = obj.scope === 'direct' ? 'direct' : 'group'
+      const lastSeenAt = typeof obj.lastSeenAt === 'string' && obj.lastSeenAt ? obj.lastSeenAt : now()
+      const lastDroppedReason = obj.lastDroppedReason === 'user_denied' || obj.lastDroppedReason === 'user_not_allowed'
+        ? obj.lastDroppedReason
+        : undefined
+      items.push({
+        senderId,
+        senderName,
+        scope,
+        chatId,
+        ...(typeof obj.chatTitle === 'string' && obj.chatTitle.trim() ? { chatTitle: obj.chatTitle.trim() } : {}),
+        lastSeenAt,
+        ...(lastDroppedReason ? { lastDroppedReason } : {}),
+      })
+    }
+    return items
+  }
+  catch {
+    return []
+  }
+}
+
+function mergeKnownMember(existing: ChatKnownMember | undefined, incoming: ChatKnownMember): ChatKnownMember {
+  const incomingAt = normalizeIso(incoming.lastSeenAt)
+  const incomingName = incoming.senderName.trim() || incoming.senderId
+  const incomingIsFallbackName = incomingName === incoming.senderId
+  const existingHasRealName = Boolean(existing && existing.senderName && existing.senderName !== existing.senderId)
+  const senderName = incomingIsFallbackName && existingHasRealName ? existing!.senderName : incomingName
+  const isNewer = !existing || incomingAt >= existing.lastSeenAt
+  const chatId = isNewer ? incoming.chatId : existing.chatId
+  const scope = isNewer ? incoming.scope : existing.scope
+  const chatTitle = (isNewer ? incoming.chatTitle?.trim() : undefined)
+    || (chatId === existing?.chatId ? existing?.chatTitle : undefined)
+    || incoming.chatTitle?.trim()
+    || existing?.chatTitle
+
+  return {
+    senderId: incoming.senderId,
+    senderName,
+    scope,
+    chatId,
+    ...(chatTitle ? { chatTitle } : {}),
+    lastSeenAt: isNewer ? incomingAt : existing.lastSeenAt,
+    ...(isNewer
+      ? (incoming.lastDroppedReason ? { lastDroppedReason: incoming.lastDroppedReason } : {})
+      : (existing.lastDroppedReason ? { lastDroppedReason: existing.lastDroppedReason } : {})),
+  }
+}
+
+export async function recordChatKnownMember(
+  channelId: ChatChannelId,
+  member: ChatKnownMember,
+  maxMembers = MAX_KNOWN_MEMBERS,
+): Promise<ChatKnownMember[]> {
+  const senderId = member.senderId.trim()
+  const chatId = member.chatId.trim()
+  if (!senderId || !chatId)
+    return []
+  return serializeArchiveState(channelId, 'known_members', async () => {
+    const row = await db.sourceState.find(channelId, KNOWN_MEMBERS_KEY)
+    const current = row ? parseKnownMembers(row.value) : []
+    const byId = new Map<string, ChatKnownMember>()
+    for (const item of current)
+      byId.set(item.senderId.toLowerCase(), item)
+    const key = senderId.toLowerCase()
+    const merged = mergeKnownMember(byId.get(key), {
+      ...member,
+      senderId,
+      chatId,
+    })
+    byId.set(key, merged)
+    const sorted = [...byId.values()].sort(
+      (a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt) || a.senderId.localeCompare(b.senderId),
+    )
+    const trimmed = sorted.length > maxMembers ? sorted.slice(0, maxMembers) : sorted
+    await db.sourceState.set(channelId, KNOWN_MEMBERS_KEY, JSON.stringify(trimmed), now())
+    return trimmed
+  })
+}
+
+export async function readChatKnownMembers(channelId: ChatChannelId): Promise<ChatKnownMember[]> {
+  const rows = await db.sourceState.listByChannel(channelId)
+  const roomMetaById = new Map<string, ChatRoomMeta>()
+  const byId = new Map<string, ChatKnownMember>()
+
+  for (const row of rows) {
+    if (row.name.startsWith(ROOM_META_KEY_PREFIX)) {
+      const chatId = row.name.slice(ROOM_META_KEY_PREFIX.length)
+      const meta = parseRoomMeta(row.value, chatId)
+      if (meta)
+        roomMetaById.set(chatId, meta)
+    }
+  }
+
+  for (const row of rows) {
+    if (row.name === KNOWN_MEMBERS_KEY) {
+      for (const item of parseKnownMembers(row.value)) {
+        const meta = roomMetaById.get(item.chatId)
+        byId.set(item.senderId.toLowerCase(), {
+          ...item,
+          ...(!item.chatTitle && meta?.title ? { chatTitle: meta.title } : {}),
+        })
+      }
+    }
+  }
+
+  for (const row of rows) {
+    if (!row.name.startsWith(ARCHIVE_KEY_PREFIX))
+      continue
+    const chatId = row.name.slice(ARCHIVE_KEY_PREFIX.length).trim()
+    if (!chatId)
+      continue
+    const meta = roomMetaById.get(chatId)
+    for (const msg of parseArchiveArray(row.value)) {
+      if (msg.isBot || !msg.senderId.trim())
+        continue
+      const senderId = msg.senderId.trim()
+      const key = senderId.toLowerCase()
+      const candidate: ChatKnownMember = {
+        senderId,
+        senderName: msg.senderName.trim() || senderId,
+        scope: msg.scope ?? meta?.scope ?? 'group',
+        chatId,
+        ...(meta?.title ? { chatTitle: meta.title } : {}),
+        lastSeenAt: normalizeIso(msg.createdAt),
+      }
+      byId.set(key, mergeKnownMember(byId.get(key), candidate))
+    }
+  }
+
+  return [...byId.values()].sort(
+    (a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt) || a.senderId.localeCompare(b.senderId),
+  )
 }

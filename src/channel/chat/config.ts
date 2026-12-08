@@ -7,6 +7,7 @@ import type {
   ChatObserverCriteria,
   ChatScope,
   ChatTriggerPolicy,
+  ChatUserBinding,
   PassiveTicketPolicy,
 } from '@/types/chat'
 
@@ -63,6 +64,10 @@ const MAX_OBSERVER_HOURLY_BUDGET = 1_000
 const MAX_OBSERVER_INSTRUCTIONS_LENGTH = 2_000
 const MAX_OBSERVER_TOPICS = 50
 const MAX_OBSERVER_TOPIC_LENGTH = 100
+const MAX_USER_BINDINGS = 200
+const MAX_USER_BINDING_IDS = 200
+const MAX_ACCOUNT_NAME_LENGTH = 128
+const MAX_USER_ID_LENGTH = 256
 
 function normalizeNonNegativeInt(value: unknown, fallback: number, max: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value))
@@ -98,6 +103,52 @@ function normalizeUserList(value: unknown): string[] {
       seen.set(key, trimmed)
   }
   return [...seen.values()]
+}
+
+function normalizeUserBindings(value: unknown): ChatUserBinding[] {
+  if (!Array.isArray(value))
+    return []
+  const byAccount = new Map<string, { account: string, userIds: string[], idKeys: Set<string> }>()
+  const claimedIds = new Set<string>()
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+      continue
+    const src = raw as Record<string, unknown>
+    const account = typeof src.account === 'string' ? src.account.trim() : ''
+    if (!account || account.length > MAX_ACCOUNT_NAME_LENGTH || /[\s,]/.test(account))
+      continue
+    if (!Array.isArray(src.userIds))
+      continue
+    const accountKey = account.toLowerCase()
+    let entry = byAccount.get(accountKey)
+    if (!entry) {
+      if (byAccount.size >= MAX_USER_BINDINGS)
+        continue
+      entry = { account, userIds: [], idKeys: new Set<string>() }
+      byAccount.set(accountKey, entry)
+    }
+    for (const rawId of src.userIds) {
+      if (typeof rawId !== 'string')
+        continue
+      const trimmed = rawId.trim()
+      if (!trimmed || trimmed.length > MAX_USER_ID_LENGTH || /[\s,]/.test(trimmed))
+        continue
+      const idKey = trimmed.toLowerCase()
+      if (claimedIds.has(idKey) || entry.idKeys.has(idKey))
+        continue
+      if (entry.userIds.length >= MAX_USER_BINDING_IDS)
+        break
+      claimedIds.add(idKey)
+      entry.idKeys.add(idKey)
+      entry.userIds.push(trimmed)
+    }
+  }
+  const result: ChatUserBinding[] = []
+  for (const entry of byAccount.values()) {
+    if (entry.userIds.length > 0)
+      result.push({ account: entry.account, userIds: entry.userIds })
+  }
+  return result
 }
 
 function normalizeTopicList(value: unknown): string[] {
@@ -267,6 +318,7 @@ export function normalizeChatConfig(raw: unknown): ChatChannelConfig {
     ? src.access as Record<string, unknown>
     : {}
 
+  const bindings = normalizeUserBindings(accessRaw.bindings)
   return {
     directEnabled: typeof src.directEnabled === 'boolean' ? src.directEnabled : DEFAULT_CHAT_CONFIG.directEnabled,
     passiveGroupEnabled: typeof src.passiveGroupEnabled === 'boolean' ? src.passiveGroupEnabled : DEFAULT_CHAT_CONFIG.passiveGroupEnabled,
@@ -278,6 +330,7 @@ export function normalizeChatConfig(raw: unknown): ChatChannelConfig {
     access: {
       allowUsers: normalizeUserList(accessRaw.allowUsers),
       denyUsers: normalizeUserList(accessRaw.denyUsers),
+      ...(bindings.length > 0 ? { bindings } : {}),
     },
     observer: normalizeObserverConfig(src.observer),
     ...(typeof src.updatedAt === 'string' && src.updatedAt ? { updatedAt: src.updatedAt } : {}),
@@ -309,17 +362,31 @@ export interface ChatAccessDecision {
   allowed: boolean
   denied: boolean
   reason?: 'user_denied' | 'user_not_allowed'
+  account?: string
+}
+
+export function resolveBoundAccount(config: ChatChannelConfig, userId: string): string | undefined {
+  const normalized = userId.trim().toLowerCase()
+  if (!normalized || !config.access.bindings?.length)
+    return undefined
+  for (const binding of config.access.bindings) {
+    if (binding.userIds.some(entry => entry.trim().toLowerCase() === normalized))
+      return binding.account.trim() || undefined
+  }
+  return undefined
 }
 
 export function checkUserAccess(config: ChatChannelConfig, userId: string): ChatAccessDecision {
   const normalized = userId.trim().toLowerCase()
   if (!normalized)
     return { allowed: false, denied: false, reason: 'user_not_allowed' }
-  if (config.access.denyUsers.some(entry => entry.trim().toLowerCase() === normalized))
-    return { allowed: false, denied: true, reason: 'user_denied' }
-  if (config.access.allowUsers.length > 0 && !config.access.allowUsers.some(entry => entry.trim().toLowerCase() === normalized))
-    return { allowed: false, denied: false, reason: 'user_not_allowed' }
-  return { allowed: true, denied: false }
+  const account = resolveBoundAccount(config, userId)
+  const candidates = account ? [normalized, account.toLowerCase()] : [normalized]
+  if (config.access.denyUsers.some(entry => candidates.includes(entry.trim().toLowerCase())))
+    return { allowed: false, denied: true, reason: 'user_denied', ...(account ? { account } : {}) }
+  if (config.access.allowUsers.length > 0 && !config.access.allowUsers.some(entry => candidates.includes(entry.trim().toLowerCase())))
+    return { allowed: false, denied: false, reason: 'user_not_allowed', ...(account ? { account } : {}) }
+  return { allowed: true, denied: false, ...(account ? { account } : {}) }
 }
 
 export function isGroupListened(config: ChatChannelConfig, chatId: string): boolean {

@@ -5,7 +5,6 @@ import type {
   InboxRow,
   ResourceReaded,
   ThreadRow,
-  TicketRow,
 } from '@/channel/_shared/types'
 import type { ArchivedChatMessage } from '@/channel/chat/archive'
 import type { BufferedChatMessage, PassiveGroupBufferState } from '@/channel/chat/buffer'
@@ -26,10 +25,10 @@ import type {
   ChatObserverDecision,
   ChatObserverEvaluatingState,
   ChatOutboundRequest,
+  ChatOutboundResult,
   ChatReadMode,
   ChatReadOptions,
 } from '@/channel/chat/types'
-import type { TriggerTarget } from '@/service/courier.types'
 import type { ChatObserverRunRecord, ChatObserverTriggerReason, ChatObserverUrgency, ChatScope } from '@/types/chat'
 import { randomUUID } from 'node:crypto'
 import { ChannelError } from '@/channel/_shared/error'
@@ -50,6 +49,7 @@ import {
   readObserverWatermark,
   recordChatArchiveBatch,
   recordChatArchiveMessage,
+  recordChatKnownMember,
   recordChatRoomMeta,
   recordDismissedChitchat,
   recordObserverRun,
@@ -89,6 +89,7 @@ const OBSERVER_LAST_SKIP_PREFIX = 'observer_last_skip:'
 const OBSERVER_LAST_ERROR_PREFIX = 'observer_last_error:'
 const MAX_CHAINED_OBSERVER_STEPS = 5
 const BUDGET_SKIP_RUN_DEDUP_MS = 5 * 60_000
+const REJECTION_REPLY_COOLDOWN_MS = 10_000
 
 interface ChatTriggerMeta {
   messageId?: string
@@ -228,6 +229,7 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
   const lastBudgetRunLogMs = new Map<string, number>()
   const directTriggerEpoch = new Map<string, number>()
   const publishLocks = new Map<string, Promise<void>>()
+  const lastRejectionReplyMs = new Map<string, number>()
 
   let activeHandle: ChatDriverHandle | null = null
   let activeCredentials: ChatCredentials | null = null
@@ -321,18 +323,72 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
     return snippet ? `${prefix}：${snippet}` : `${prefix} (${label})`
   }
 
-  async function recordDrop(reason: string, actor: string, threadId?: string): Promise<void> {
+  async function recordDrop(reason: string, actor: string, threadId?: string, senderId?: string): Promise<void> {
     await db.sourceState.set(
       driver.id,
       'admission:last_drop',
       JSON.stringify({
         reason,
         actor: actor || 'unknown',
+        ...(senderId ? { senderId } : {}),
         ...(threadId ? { threadId } : {}),
         at: now(),
       }),
       now(),
     )
+  }
+
+  async function sendRejectionReply(
+    message: ChatInboundMessage,
+    refId: string,
+    threadId: string,
+    reason: 'user_denied' | 'user_not_allowed',
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const key = `${message.chatId}:${message.senderId.toLowerCase()}`
+    const nowMs = Date.now()
+    const prevMs = lastRejectionReplyMs.get(key)
+    if (prevMs !== undefined && nowMs - prevMs < REJECTION_REPLY_COOLDOWN_MS)
+      return
+    lastRejectionReplyMs.set(key, nowMs)
+    if (lastRejectionReplyMs.size > FIFO_LIMIT) {
+      const oldest = lastRejectionReplyMs.keys().next().value
+      if (oldest !== undefined)
+        lastRejectionReplyMs.delete(oldest)
+    }
+
+    const text = reason === 'user_denied'
+      ? '当前账号无权触发此机器人（已被加入黑名单）。'
+      : `当前账号不在允许名单中，无法触发此机器人（标识：${message.senderId}）。请联系管理员在渠道设置中添加白名单或绑定账号。`
+
+    const request: ChatOutboundRequest = {
+      inboxId: `drop:${message.messageId}`,
+      kind: 'notice',
+      scope: message.scope,
+      chatId: message.chatId,
+      threadId,
+      refId,
+      triggerId: '',
+      text,
+      rawMessage: text,
+      replyToMessageId: message.messageId,
+      ...(message.rootId ? { rootId: message.rootId } : {}),
+    }
+
+    try {
+      let sent: ChatOutboundResult | undefined
+      if (activeHandle?.send) {
+        sent = await activeHandle.send(request, signal)
+      }
+      else {
+        const credentials = await deps.loadCredentials()
+        if (credentials)
+          sent = await driver.send(request, credentials, signal)
+      }
+      if (sent?.remoteId)
+        await ownMessageIds.add(sent.remoteId)
+    }
+    catch {}
   }
 
   async function lookupAskMessageRef(remoteIds: readonly string[]): Promise<StoredAskMessageRef | undefined> {
@@ -555,65 +611,30 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
     body: string,
     createdAt: string,
     mentioned: boolean,
-    fresh: boolean,
     isPassiveBatch: boolean,
     chatId?: string,
   ): Promise<void> {
-    const subscriptions = await db.ticketThread.listTicketIds(thread.id)
-    const targets = new Map<string, TriggerTarget>()
+    if (!isPassiveBatch && thread.triage === 'ignored' && !mentioned)
+      return
 
-    if (subscriptions.length > 0) {
-      const tickets = (await Promise.all(subscriptions.map(id => db.ticket.findById(id))))
-        .filter((ticket): ticket is TicketRow => ticket !== undefined)
-      const plan = courier.recipients({ thread, tickets, human: true, mentioned, fresh })
-      for (const { ticket, target } of plan.revive) {
-        if (!(await db.ticket.revive(ticket.id, createdAt)))
-          continue
-        await db.worker.queue(ticket.id, ticket.projectId)
-        targets.set(target.key, target)
-      }
-      for (const { ticket, target } of plan.follow) {
-        if (fresh && ticket.status === 'review' && !ticket.paused)
-          await db.worker.queue(ticket.id, ticket.projectId).catch(() => undefined)
-        targets.set(target.key, target)
-      }
-      if (plan.fallback) {
-        targets.set(plan.fallback.key, plan.fallback)
-      }
-      else if (isPassiveBatch && plan.revive.length === 0 && plan.follow.length === 0) {
-        targets.set('main', { key: 'main', type: 'main', projectId: thread.projectId, ticketId: null })
-      }
-    }
-    else if (isPassiveBatch) {
-      targets.set('main', { key: 'main', type: 'main', projectId: thread.projectId, ticketId: null })
-    }
-    else {
-      if (thread.triage === 'ignored' && !mentioned)
-        return
-      const target = courier.route(thread, null)
-      targets.set(target.key, target)
-    }
+    const inboxId = `${triggerId}:inbox:main`
+    if (isPassiveBatch)
+      await coalesceUnreadPassiveMainInbox(thread.id, chatId ?? '', inboxId, createdAt)
 
-    for (const target of targets.values()) {
-      const inboxId = `${triggerId}:inbox:${target.key}`
-      if (isPassiveBatch && target.type === 'main')
-        await coalesceUnreadPassiveMainInbox(thread.id, chatId ?? '', inboxId, createdAt)
-      await db.inbox.enqueue({
-        id: inboxId,
-        type: target.type,
-        origin: 'channel',
-        kind: 'trigger',
-        message: body,
-        title: thread.title,
-        projectId: target.projectId,
-        ticketId: target.ticketId,
-        triggerId,
-        threadId: thread.id,
-      })
-    }
+    await db.inbox.enqueue({
+      id: inboxId,
+      type: 'main',
+      origin: 'channel',
+      kind: 'trigger',
+      message: body,
+      title: thread.title,
+      projectId: thread.projectId,
+      ticketId: null,
+      triggerId,
+      threadId: thread.id,
+    })
 
-    if (targets.size > 0)
-      await wakeMailboxes()
+    await wakeMailboxes()
   }
 
   async function emitPassiveTrigger(
@@ -647,8 +668,6 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
     })
 
     const triggerId = `${thread.id}:batch:${lastMsg.messageId}`
-    const previous = await db.trigger.findById(triggerId)
-    const fresh = !previous
     const bodyText = decision
       ? formatObserverProposalCard(state, decision)
       : formatPassiveBatchText(state)
@@ -678,7 +697,7 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
       ...(decision ? { observerDecision: decision } : {}),
     }
     await courier.record(driver.id, 'trigger_meta', triggerId, meta)
-    await dispatchTriggerToInbox(thread, triggerId, bodyText, createdAt, false, fresh, true, state.chatId)
+    await dispatchTriggerToInbox(thread, triggerId, bodyText, createdAt, false, true, state.chatId)
 
     return { triggerId, threadId: thread.id }
   }
@@ -1469,6 +1488,18 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
       }
     }
     const config = await deps.loadConfig()
+    if (action.senderId && action.chatId) {
+      const access = checkUserAccess(config, action.senderId)
+      const extracted = action.threadId ? extractChatScopeAndId(driver.id, action.threadId) : undefined
+      await recordChatKnownMember(driver.id, {
+        senderId: action.senderId,
+        senderName: action.senderName || action.senderId,
+        scope: extracted?.scope ?? 'group',
+        chatId: action.chatId,
+        lastSeenAt: normalizeIsoTimestamp(action.createdAt),
+        ...(!access.allowed ? { lastDroppedReason: access.reason ?? 'user_not_allowed' } : {}),
+      })
+    }
     return decideTicketApproval({
       askId: action.askId,
       decision: action.decision,
@@ -1518,63 +1549,65 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
 
     const resolvedRef = defaultThreadRef(message)
     const threadId = `${driver.id}:${resolvedRef.refId}`
-    const actorLabel = message.senderName || message.senderId
     const access = checkUserAccess(config, message.senderId)
+    const actorLabel = access.account || message.senderName || message.senderId
+    const seenAt = normalizeIsoTimestamp(message.createdAt)
 
-    if (access.denied) {
-      await recordDrop('user_denied', actorLabel, threadId)
-      return { action: 'dropped', reason: 'user_denied', threadId }
+    await recordChatKnownMember(driver.id, {
+      senderId: message.senderId,
+      senderName: message.senderName || message.senderId,
+      scope: message.scope,
+      chatId: message.chatId,
+      ...(message.chatTitle ? { chatTitle: message.chatTitle } : {}),
+      lastSeenAt: seenAt,
+      ...(!access.allowed ? { lastDroppedReason: access.reason ?? 'user_not_allowed' } : {}),
+    })
+
+    if (!access.allowed) {
+      const reason = access.reason ?? 'user_not_allowed'
+      if (access.denied || effectiveMentioned)
+        await recordDrop(reason, actorLabel, threadId, message.senderId)
+      if (effectiveMentioned)
+        await sendRejectionReply(message, resolvedRef.refId, threadId, reason, signal)
+      return { action: 'dropped', reason, threadId }
     }
 
-    if (access.allowed) {
-      const answered = await tryResolveAnswerOrApproval(message, threadId, quotedIds, effectiveMentioned, config)
-      if (answered) {
-        if (message.text.trim()) {
-          const answeredAt = normalizeIsoTimestamp(message.createdAt)
-          await recordChatArchiveMessage(driver.id, message.chatId, {
-            messageId: message.messageId,
-            senderId: message.senderId,
-            senderName: actorLabel,
-            scope: message.scope,
-            mentionedBot: effectiveMentioned,
-            text: message.text,
-            createdAt: answeredAt,
-            ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
-            ...(message.rootId ? { rootId: message.rootId } : {}),
-            ...(message.parentId ? { parentId: message.parentId } : {}),
-            ...(message.url ? { url: message.url } : {}),
-          })
-          await recordChatRoomMeta(driver.id, {
-            chatId: message.chatId,
-            scope: message.scope,
-            ...(message.chatTitle ? { title: message.chatTitle } : {}),
-            lastMessageAt: answeredAt,
-            lastMessagePreview: message.text,
-            lastSenderName: actorLabel,
-          })
-        }
-        return answered
+    const answered = await tryResolveAnswerOrApproval(message, threadId, quotedIds, effectiveMentioned, config)
+    if (answered) {
+      if (message.text.trim()) {
+        const answeredAt = normalizeIsoTimestamp(message.createdAt)
+        await recordChatArchiveMessage(driver.id, message.chatId, {
+          messageId: message.messageId,
+          senderId: message.senderId,
+          senderName: actorLabel,
+          scope: message.scope,
+          mentionedBot: effectiveMentioned,
+          text: message.text,
+          createdAt: answeredAt,
+          ...(message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {}),
+          ...(message.rootId ? { rootId: message.rootId } : {}),
+          ...(message.parentId ? { parentId: message.parentId } : {}),
+          ...(message.url ? { url: message.url } : {}),
+        })
+        await recordChatRoomMeta(driver.id, {
+          chatId: message.chatId,
+          scope: message.scope,
+          ...(message.chatTitle ? { title: message.chatTitle } : {}),
+          lastMessageAt: answeredAt,
+          lastMessagePreview: message.text,
+          lastSenderName: actorLabel,
+        })
       }
+      return answered
     }
 
-    const followers = await db.ticketThread.listFollowers(threadId)
-    const hasActiveSubscription = followers.some(item => !['done', 'completed', 'cancelled'].includes(item.status))
-
-    if (effectiveMentioned || hasActiveSubscription) {
-      if (!access.allowed && effectiveMentioned) {
-        await recordDrop(access.reason ?? 'user_not_allowed', actorLabel, threadId)
-        if (!hasActiveSubscription)
-          return { action: 'dropped', reason: access.reason ?? 'user_not_allowed', threadId }
-      }
-
+    if (effectiveMentioned) {
       const groupPolicy = message.scope === 'group' ? resolveGroupPolicy(config, message.chatId) : undefined
-      if (!hasActiveSubscription) {
-        const directAllowed = message.scope === 'direct'
-          ? config.directEnabled
-          : groupPolicy!.directEnabled
-        if (!directAllowed)
-          return { action: 'ignored', reason: 'direct_disabled', threadId }
-      }
+      const directAllowed = message.scope === 'direct'
+        ? config.directEnabled
+        : groupPolicy!.directEnabled
+      if (!directAllowed)
+        return { action: 'ignored', reason: 'direct_disabled', threadId }
 
       const imagePaths = await landAttachments(message, signal)
       const parts = [message.text.trim(), formatLandedImageLines(imagePaths)].filter(Boolean)
@@ -1648,8 +1681,6 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
       })
 
       const triggerId = `${thread.id}:msg:${message.messageId}`
-      const previous = await db.trigger.findById(triggerId)
-      const fresh = !previous || (previous.mentioned === 0 && effectiveMentioned)
 
       await db.trigger.ingest({
         id: triggerId,
@@ -1675,7 +1706,7 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
         senderId: message.senderId,
       }
       await courier.record(driver.id, 'trigger_meta', triggerId, meta)
-      await dispatchTriggerToInbox(thread, triggerId, fullText, createdAt, effectiveMentioned, fresh, false, message.chatId)
+      await dispatchTriggerToInbox(thread, triggerId, fullText, createdAt, effectiveMentioned, false, message.chatId)
 
       return { action: 'triggered', triggerId, threadId: thread.id }
     }

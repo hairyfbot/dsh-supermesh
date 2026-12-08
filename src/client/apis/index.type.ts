@@ -216,7 +216,7 @@ export type GetApiSupermeshChannelResponse = {
   commitEmail: string;
   commitEmailSuggestion: string;
   providerId: string;
-  lastDrop: null | { reason: string; actor: string; at: string };
+  lastDrop: null | { reason: string; actor: string; senderId?: undefined | string; at: string };
   accounts: { id: string; channelId: string; role: "bot" | "admin"; name: string; avatar: null | string; status: "online" | "offline"; createdAt: string }[];
   capabilities?: undefined | ("thread" | "text" | "mention" | "quote" | "history" | "interactive_card" | "inline_keyboard" | "image_attachment" | "qr_bind" | "streaming")[];
   appId?: undefined | string;
@@ -225,7 +225,7 @@ export type GetApiSupermeshChannelResponse = {
     | {
         groupListenMode: "all" | "allowlist";
         groups: { chatId: string; name?: undefined | string; enabled?: undefined | false | true; directEnabled?: undefined | false | true; passiveGroupEnabled?: undefined | false | true; passiveIntervalSeconds?: undefined | number; passiveMessageCount?: undefined | number; passiveTicketPolicy?: undefined | "require_approval" | "auto_create"; defaultProjectId?: undefined | string; observerCriteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }[];
-        access: { allowUsers: string[]; denyUsers: string[] };
+        access: { allowUsers: string[]; denyUsers: string[]; bindings?: undefined | { account: string; userIds: string[] }[] };
         observer: { enabled: false | true; quietSeconds: number; forceMessageCount: number; forceWaitSeconds: number; cooldownSeconds: number; hourlyBudget: number; criteria: { instructions: string; focusTopics: string[]; ignoreTopics: string[] } };
         updatedAt?: undefined | string;
         directEnabled: false | true;
@@ -254,7 +254,7 @@ export type PutApiSupermeshChannelidConfigurationResponse = {
     commitEmail: string;
     commitEmailSuggestion: string;
     providerId: string;
-    lastDrop: null | { reason: string; actor: string; at: string };
+    lastDrop: null | { reason: string; actor: string; senderId?: undefined | string; at: string };
     accounts: { id: string; channelId: string; role: "bot" | "admin"; name: string; avatar: null | string; status: "online" | "offline"; createdAt: string }[];
     capabilities?: undefined | ("thread" | "text" | "mention" | "quote" | "history" | "interactive_card" | "inline_keyboard" | "image_attachment" | "qr_bind" | "streaming")[];
     appId?: undefined | string;
@@ -263,7 +263,7 @@ export type PutApiSupermeshChannelidConfigurationResponse = {
       | {
           groupListenMode: "all" | "allowlist";
           groups: { chatId: string; name?: undefined | string; enabled?: undefined | false | true; directEnabled?: undefined | false | true; passiveGroupEnabled?: undefined | false | true; passiveIntervalSeconds?: undefined | number; passiveMessageCount?: undefined | number; passiveTicketPolicy?: undefined | "require_approval" | "auto_create"; defaultProjectId?: undefined | string; observerCriteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }[];
-          access: { allowUsers: string[]; denyUsers: string[] };
+          access: { allowUsers: string[]; denyUsers: string[]; bindings?: undefined | { account: string; userIds: string[] }[] };
           observer: { enabled: false | true; quietSeconds: number; forceMessageCount: number; forceWaitSeconds: number; cooldownSeconds: number; hourlyBudget: number; criteria: { instructions: string; focusTopics: string[]; ignoreTopics: string[] } };
           updatedAt?: undefined | string;
           directEnabled: false | true;
@@ -293,7 +293,7 @@ export type DeleteApiSupermeshChannelidCredentialResponse = {
     commitEmail: string;
     commitEmailSuggestion: string;
     providerId: string;
-    lastDrop: null | { reason: string; actor: string; at: string };
+    lastDrop: null | { reason: string; actor: string; senderId?: undefined | string; at: string };
     accounts: { id: string; channelId: string; role: "bot" | "admin"; name: string; avatar: null | string; status: "online" | "offline"; createdAt: string }[];
     capabilities?: undefined | ("thread" | "text" | "mention" | "quote" | "history" | "interactive_card" | "inline_keyboard" | "image_attachment" | "qr_bind" | "streaming")[];
     appId?: undefined | string;
@@ -302,7 +302,7 @@ export type DeleteApiSupermeshChannelidCredentialResponse = {
       | {
           groupListenMode: "all" | "allowlist";
           groups: { chatId: string; name?: undefined | string; enabled?: undefined | false | true; directEnabled?: undefined | false | true; passiveGroupEnabled?: undefined | false | true; passiveIntervalSeconds?: undefined | number; passiveMessageCount?: undefined | number; passiveTicketPolicy?: undefined | "require_approval" | "auto_create"; defaultProjectId?: undefined | string; observerCriteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }[];
-          access: { allowUsers: string[]; denyUsers: string[] };
+          access: { allowUsers: string[]; denyUsers: string[]; bindings?: undefined | { account: string; userIds: string[] }[] };
           observer: { enabled: false | true; quietSeconds: number; forceMessageCount: number; forceWaitSeconds: number; cooldownSeconds: number; hourlyBudget: number; criteria: { instructions: string; focusTopics: string[]; ignoreTopics: string[] } };
           updatedAt?: undefined | string;
           directEnabled: false | true;
@@ -317,6 +317,8 @@ export type DeleteApiSupermeshChannelidCredentialResponse = {
 };
 export type PostApiSupermeshChannelidAuthenticationResponse = { id: string; channelId: string; status: "pending" | "failed" | "succeeded"; output: string; verificationUri?: undefined | string; userCode?: undefined | string; qrCodeDataUrl?: undefined | string; qrUrl?: undefined | string; error?: undefined | string; account?: undefined | { login: string } };
 export type GetApiSupermeshChannelidAuthenticationauthenticationIdResponse = { id: string; channelId: string; status: "pending" | "failed" | "succeeded"; output: string; verificationUri?: undefined | string; userCode?: undefined | string; qrCodeDataUrl?: undefined | string; qrUrl?: undefined | string; error?: undefined | string; account?: undefined | { login: string } };
+export type GetApiSupermeshChatMemberResponse = { channelId: "feishu" | "qq"; members: { boundAccount?: undefined | string; senderId: string; senderName: string; scope: "group" | "direct"; chatId: string; chatTitle?: undefined | string; lastSeenAt: string; lastDroppedReason?: undefined | "user_denied" | "user_not_allowed" }[] };
+export type GetApiSupermeshChatMemberQueryChannel = undefined | string;
 export type GetApiSupermeshChatRoomResponse = {
   channels: { channelId: "feishu" | "qq"; name: string; enabled: false | true; connectionStatus: "error" | "disconnected" | "connecting" | "connected"; observerEnabled: false | true; budget: { used: number; limit: number; remaining: null | number; windowResetAt: null | string }; criteria: { instructions: string; focusTopics: string[]; ignoreTopics: string[] } }[];
   rooms: {
@@ -612,10 +614,9 @@ export interface PutApiSupermeshChannelidConfigurationBody {
         directEnabled?: undefined | false | true;
         passiveGroupEnabled?: undefined | false | true;
         passiveTicketPolicy?: undefined | "require_approval" | "auto_create";
-        access?: undefined | { allowUsers: string[]; denyUsers: string[] };
         groupListenMode?: undefined | "all" | "allowlist";
         groups?: undefined | { chatId: string; name?: undefined | string; enabled?: undefined | false | true; directEnabled?: undefined | false | true; passiveGroupEnabled?: undefined | false | true; passiveIntervalSeconds?: undefined | number; passiveMessageCount?: undefined | number; passiveTicketPolicy?: undefined | "require_approval" | "auto_create"; defaultProjectId?: undefined | string; observerCriteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }[];
-      } & { observer?: undefined | ({ enabled?: undefined | false | true; quietSeconds?: undefined | number; forceMessageCount?: undefined | number; forceWaitSeconds?: undefined | number; cooldownSeconds?: undefined | number; hourlyBudget?: undefined | number } & { criteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }) });
+      } & { access?: undefined | { allowUsers?: undefined | string[]; denyUsers?: undefined | string[]; bindings?: undefined | { account: string; userIds: string[] }[] }; observer?: undefined | ({ enabled?: undefined | false | true; quietSeconds?: undefined | number; forceMessageCount?: undefined | number; forceWaitSeconds?: undefined | number; cooldownSeconds?: undefined | number; hourlyBudget?: undefined | number } & { criteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }) });
 }
 export interface PostApiSupermeshChannelidAuthenticationBody {
   host?: undefined | string;
@@ -722,6 +723,9 @@ export interface PostApiSupermeshChannelidAuthenticationPath {
 export interface GetApiSupermeshChannelidAuthenticationauthenticationIdPath {
   id: string;
   authenticationId: string;
+}
+export interface GetApiSupermeshChatMemberQuery {
+  channel?: GetApiSupermeshChatMemberQueryChannel;
 }
 export interface GetApiSupermeshChatRoomQuery {
   channel?: GetApiSupermeshChatRoomQueryChannel;

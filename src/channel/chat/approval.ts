@@ -7,7 +7,7 @@ import type {
 } from '@/types/chat'
 import { answerLines } from '@/channel/_shared/answers'
 import { now } from '@/channel/_shared/primitives'
-import { checkUserAccess, extractChatScopeAndId, isApprovalAllowed, resolveGroupPolicy } from '@/channel/chat/config'
+import { checkUserAccess, extractChatScopeAndId, isApprovalAllowed, resolveBoundAccount, resolveGroupPolicy } from '@/channel/chat/config'
 import { isChatChannelId, listChatChannelIds } from '@/channel/chat/registry'
 import { db } from '@/database'
 import { inbox } from '@/service/inbox'
@@ -388,7 +388,8 @@ export async function decideTicketApproval(input: DecideTicketApprovalInput): Pr
           'admission:last_drop',
           JSON.stringify({
             reason: check.reason ?? 'user_not_allowed',
-            actor: input.actorName || actorId || 'unknown',
+            actor: check.account || input.actorName || actorId || 'unknown',
+            ...(actorId ? { senderId: actorId } : {}),
             threadId: summary.threadId,
             at: now(),
           }),
@@ -406,9 +407,12 @@ export async function decideTicketApproval(input: DecideTicketApprovalInput): Pr
       return { ok: false, status: 'not_found', reason: 'ask_not_found' }
 
     const decidedAt = now()
+    const resolvedAccount = input.origin === 'channel' && input.config && input.actorId
+      ? resolveBoundAccount(input.config, input.actorId)
+      : undefined
     const decidedBy = input.origin === 'web'
       ? 'web'
-      : (input.actorName?.trim() || input.actorId?.trim() || 'channel_user')
+      : (resolvedAccount || input.actorName?.trim() || input.actorId?.trim() || 'channel_user')
 
     if (ask.status !== 'pending') {
       const parsedExisting = ask.answer ? parseApprovalTextReply(ask.answer) : null

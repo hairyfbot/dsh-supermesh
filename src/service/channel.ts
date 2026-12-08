@@ -168,6 +168,13 @@ function dropOf(row: Selectable<DB['source_state']> | undefined): ChannelDrop | 
   catch { return null }
   if (!value || typeof value !== 'object' || Array.isArray(value) || !('reason' in value) || !('actor' in value) || !('at' in value))
     return null
-  const { reason, actor, at } = value as { reason: unknown, actor: unknown, at: unknown }
-  return typeof reason === 'string' && typeof actor === 'string' && typeof at === 'string' ? { reason, actor, at } : null
+  const { reason, actor, senderId, at } = value as { reason: unknown, actor: unknown, senderId?: unknown, at: unknown }
+  if (typeof reason !== 'string' || typeof actor !== 'string' || typeof at !== 'string')
+    return null
+  return {
+    reason,
+    actor,
+    ...(typeof senderId === 'string' && senderId.trim() ? { senderId: senderId.trim() } : {}),
+    at,
+  }
 }

@@ -17,6 +17,8 @@ import type {
   ChatFlushOutcome,
   ChatGroupObserverSummary,
   ChatManualObserveResponse,
+  ChatMemberListResult,
+  ChatMemberView,
   ChatObserverRulesQuery,
   ChatObserverRulesResult,
   ChatRoomDetailQuery,
@@ -61,6 +63,7 @@ import {
   mergeObserverCriteria,
   normalizeChatConfig,
   readChatArchive,
+  readChatKnownMembers,
   readChatRoomMeta,
   readDismissedRanges,
   readObserverCriteriaChanges,
@@ -68,6 +71,7 @@ import {
   readPassiveBuffer,
   recordObserverCriteriaChange,
   registerChatDriver,
+  resolveBoundAccount,
   resolveGroupPolicy,
 } from '@/channel/chat'
 import { feishuDriver } from '@/channel/feishu'
@@ -884,6 +888,37 @@ export const chat = defineService({
 
   async loadConfig(id: ChatChannelId): Promise<ChatChannelConfig> {
     return loadStoredConfig(id)
+  },
+
+  async listMembers(id: ChatChannelId): Promise<ChatMemberListResult> {
+    ensureBooted()
+    if (!isChatChannelId(id))
+      throw new TypeError('channel_unsupported')
+    const [config, rawMembers, metas] = await Promise.all([
+      loadStoredConfig(id),
+      readChatKnownMembers(id),
+      listChatRoomMetas(id),
+    ])
+    const groupNames = new Map<string, string>()
+    for (const group of config.groups) {
+      if (group.name?.trim())
+        groupNames.set(group.chatId, group.name.trim())
+    }
+    const metaTitles = new Map<string, string>()
+    for (const meta of metas) {
+      if (meta.title?.trim())
+        metaTitles.set(meta.chatId, meta.title.trim())
+    }
+    const members: ChatMemberView[] = rawMembers.map((item) => {
+      const chatTitle = groupNames.get(item.chatId) || metaTitles.get(item.chatId) || item.chatTitle
+      const boundAccount = resolveBoundAccount(config, item.senderId)
+      return {
+        ...item,
+        ...(chatTitle ? { chatTitle } : {}),
+        ...(boundAccount ? { boundAccount } : {}),
+      }
+    })
+    return { channelId: id, members }
   },
 
   async getObserverRules(query?: ChatObserverRulesQuery | ChatChannelId, legacyChatId?: string): Promise<ChatObserverRulesResult> {

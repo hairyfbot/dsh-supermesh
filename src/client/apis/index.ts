@@ -321,6 +321,16 @@ export async function getApiSupermeshChannelIdAuthenticationAuthenticationId(pat
 }
 
 /** @method get */
+export async function getApiSupermeshChatMember(query?: Types.GetApiSupermeshChatMemberQuery, config?: RequestInit) {
+  const querystr = new URLSearchParams(Object.entries(query || {}));
+  const response = await fetch(`/api/supermesh/chat/member?${querystr}`, {
+    ...config,
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200) || response.statusText}`);
+  return response.json() as Promise<Types.GetApiSupermeshChatMemberResponse>;
+}
+
+/** @method get */
 export async function getApiSupermeshChatRoom(query?: Types.GetApiSupermeshChatRoomQuery, config?: RequestInit) {
   const querystr = new URLSearchParams(Object.entries(query || {}));
   const response = await fetch(`/api/supermesh/chat/room?${querystr}`, {

@@ -30,6 +30,10 @@ import {
   resolveEffectiveTicketPolicy,
 } from '@/channel/chat/approval'
 import {
+  readChatKnownMembers,
+  recordChatArchiveMessage,
+} from '@/channel/chat/archive'
+import {
   appendBufferedMessage,
   clearPassiveBuffer,
   formatPassiveBatchText,
@@ -45,6 +49,7 @@ import {
   isApprovalAllowed,
   isGroupListened,
   normalizeChatConfig,
+  resolveBoundAccount,
   resolveGroupPolicy,
 } from '@/channel/chat/config'
 import { landChatImages, sniffImageMagicBytes } from '@/channel/chat/media'
@@ -444,6 +449,55 @@ describe('chat channel config and access policy', () => {
       reason: 'user_not_allowed',
     })
     expect(isApprovalAllowed(restricted, 'ou_stranger')).toBe(false)
+
+    const boundConfig = normalizeChatConfig({
+      access: {
+        allowUsers: ['Hairyf'],
+        denyUsers: ['BlockedUser'],
+        bindings: [
+          { account: ' Hairyf ', userIds: ['OPENID_GRP_A', 'openid_grp_a', 'OPENID_GRP_B', 'bad id'] },
+          { account: 'hairyf', userIds: ['OPENID_C2C'] },
+          { account: 'BlockedUser', userIds: ['OPENID_BLOCKED', 'OPENID_GRP_A'] },
+          { account: 'EmptyAccount', userIds: [] },
+          { account: 'bad account', userIds: ['OPENID_X'] },
+        ],
+      },
+    })
+    expect(boundConfig.access.bindings).toEqual([
+      { account: 'Hairyf', userIds: ['OPENID_GRP_A', 'OPENID_GRP_B', 'OPENID_C2C'] },
+      { account: 'BlockedUser', userIds: ['OPENID_BLOCKED'] },
+    ])
+    expect(resolveBoundAccount(boundConfig, 'openid_grp_b')).toBe('Hairyf')
+    expect(resolveBoundAccount(boundConfig, 'unknown')).toBeUndefined()
+    expect(checkUserAccess(boundConfig, 'OPENID_GRP_A')).toEqual({ allowed: true, denied: false, account: 'Hairyf' })
+    expect(checkUserAccess(boundConfig, 'OPENID_GRP_B')).toEqual({ allowed: true, denied: false, account: 'Hairyf' })
+    expect(checkUserAccess(boundConfig, 'OPENID_C2C')).toEqual({ allowed: true, denied: false, account: 'Hairyf' })
+    expect(isApprovalAllowed(boundConfig, 'OPENID_GRP_B')).toBe(true)
+    expect(checkUserAccess(boundConfig, 'OPENID_BLOCKED')).toEqual({
+      allowed: false,
+      denied: true,
+      reason: 'user_denied',
+      account: 'BlockedUser',
+    })
+    expect(checkUserAccess(boundConfig, 'OPENID_UNBOUND')).toEqual({
+      allowed: false,
+      denied: false,
+      reason: 'user_not_allowed',
+    })
+
+    const denyByAccount = normalizeChatConfig({
+      access: {
+        allowUsers: ['OPENID_GRP_A'],
+        denyUsers: ['Hairyf'],
+        bindings: [{ account: 'Hairyf', userIds: ['OPENID_GRP_A'] }],
+      },
+    })
+    expect(checkUserAccess(denyByAccount, 'OPENID_GRP_A')).toEqual({
+      allowed: false,
+      denied: true,
+      reason: 'user_denied',
+      account: 'Hairyf',
+    })
   })
 
   it('extracts scope/chatId and manages driver registry capabilities', () => {
@@ -959,7 +1013,7 @@ describe('createChatChannel end-to-end adapter flows with real SQLite', () => {
     expect(disabledDirect).toMatchObject({ action: 'ignored', reason: 'direct_disabled' })
   })
 
-  it('drops denylisted users, blocks unlisted explicit triggers under allowlist, and still buffers non-denied group chat', async () => {
+  it('enforces allowlist and denylist as a hard admission gate before passive buffering, replies once on explicit rejection, and records known members', async () => {
     const harness = createMemoryDriver('qq')
     const grpId = `grp_acl_${suffix}`
     const config = normalizeChatConfig({
@@ -992,13 +1046,15 @@ describe('createChatChannel end-to-end adapter flows with real SQLite', () => {
     })
     expect(deniedPassive).toMatchObject({ action: 'dropped', reason: 'user_denied' })
     const dropRow1 = await db.sourceState.find('qq', 'admission:last_drop')
-    expect(JSON.parse(dropRow1!.value)).toMatchObject({ reason: 'user_denied', actor: 'DeniedUser' })
+    expect(JSON.parse(dropRow1!.value)).toMatchObject({ reason: 'user_denied', actor: 'DeniedUser', senderId: 'u_denied' })
     expect(await readPassiveBuffer('qq', grpId)).toBeUndefined()
+    expect(harness.sent).toHaveLength(0)
 
     const unlistedExplicit = await channel.handleInbound({
       messageId: `qq_unlisted_at_${suffix}`,
       scope: 'group',
       chatId: grpId,
+      chatTitle: '产品反馈群',
       senderId: 'u_regular',
       senderName: 'RegularMember',
       mentionedBot: true,
@@ -1007,10 +1063,13 @@ describe('createChatChannel end-to-end adapter flows with real SQLite', () => {
     })
     expect(unlistedExplicit).toMatchObject({ action: 'dropped', reason: 'user_not_allowed' })
     const dropRow2 = await db.sourceState.find('qq', 'admission:last_drop')
-    expect(JSON.parse(dropRow2!.value)).toMatchObject({ reason: 'user_not_allowed', actor: 'RegularMember' })
+    expect(JSON.parse(dropRow2!.value)).toMatchObject({ reason: 'user_not_allowed', actor: 'RegularMember', senderId: 'u_regular' })
+    expect(harness.sent).toHaveLength(1)
+    expect(harness.sent[0]!.text).toContain('u_regular')
+    expect(harness.sent[0]!.replyToMessageId).toBe(`qq_unlisted_at_${suffix}`)
 
     const freshIso = new Date().toISOString()
-    const bufferedRegular = await channel.handleInbound({
+    const droppedPassive = await channel.handleInbound({
       messageId: `qq_regular_passive_${suffix}`,
       scope: 'group',
       chatId: grpId,
@@ -1018,17 +1077,262 @@ describe('createChatChannel end-to-end adapter flows with real SQLite', () => {
       senderId: 'u_regular',
       senderName: 'RegularMember',
       mentionedBot: false,
-      text: '普通成员反馈导出报表报错',
+      text: '非白名单成员普通发言也不应进被动缓冲',
       createdAt: freshIso,
     })
-    expect(bufferedRegular).toEqual({
-      action: 'buffered',
+    expect(droppedPassive).toEqual({
+      action: 'dropped',
+      reason: 'user_not_allowed',
       threadId: `qq:group:${grpId}`,
     })
-    const buf = await readPassiveBuffer('qq', grpId)
-    expect(buf?.messages).toHaveLength(1)
-    expect(buf?.messages[0]?.senderId).toBe('u_regular')
-    await clearPassiveBuffer('qq', grpId)
+    expect(await readPassiveBuffer('qq', grpId)).toBeUndefined()
+    expect(harness.sent).toHaveLength(1)
+
+    const knownMembers = await readChatKnownMembers('qq')
+    expect(knownMembers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          senderId: 'u_regular',
+          senderName: 'RegularMember',
+          chatId: grpId,
+          chatTitle: '产品反馈群',
+          lastDroppedReason: 'user_not_allowed',
+        }),
+        expect.objectContaining({
+          senderId: 'u_denied',
+          senderName: 'DeniedUser',
+          chatId: grpId,
+          lastDroppedReason: 'user_denied',
+        }),
+      ]),
+    )
+  })
+
+  it('blocks unlisted users even with an active ticket and always routes allowed chat triggers to main orchestrator (issues #127 & #126)', async () => {
+    const harness = createMemoryDriver('qq')
+    const grpA = `grp_127_a_${suffix}`
+    const grpB = `grp_127_b_${suffix}`
+    const threadIdA = `qq:group:${grpA}`
+    const projectId = `proj-127-${suffix}`
+    const activeTicketId = `T-run-127-${suffix}`
+
+    await db.project.create({
+      id: projectId,
+      name: 'Issue 127 Project',
+      workspaceId: `ws-127-${suffix}`,
+      directory: `/isolated/127-${suffix}`,
+      remoteUrl: `https://github.com/org/127-${suffix}.git`,
+      enabled: 1,
+      orchestratorSessionId: null,
+      createdAt: baseIso,
+      updatedAt: baseIso,
+    })
+    await db.thread.record({
+      id: threadIdA,
+      channelId: 'qq',
+      projectId,
+      refId: `group:${grpA}`,
+      kind: 'chat',
+      title: 'QQ 主群',
+      url: `thread/${threadIdA}`,
+      createdAt: baseIso,
+      updatedAt: baseIso,
+      triage: 'claimed',
+      triagedAt: baseIso,
+    })
+    await db.ticket.create({
+      id: activeTicketId,
+      projectId,
+      channelId: 'qq',
+      title: '进行中的工单',
+      description: null,
+      status: 'running',
+      createdAt: baseIso,
+      updatedAt: baseIso,
+      startedAt: baseIso,
+      endedAt: null,
+      prUrl: null,
+      prState: null,
+      ciState: null,
+      paused: 0,
+      prepareError: null,
+    })
+    await db.ticketThread.link(activeTicketId, threadIdA, baseIso)
+
+    const config = normalizeChatConfig({
+      directEnabled: true,
+      passiveGroupEnabled: true,
+      passiveIntervalSeconds: 300,
+      passiveMessageCount: 2,
+      observer: { quietSeconds: 0 },
+      access: {
+        allowUsers: ['Hairyf'],
+        denyUsers: [],
+        bindings: [
+          {
+            account: 'Hairyf',
+            userIds: ['OPENID_HAIRY_A', 'OPENID_HAIRY_B'],
+          },
+        ],
+      },
+    })
+
+    const channel = createChatChannel(harness.driver, {
+      loadCredentials: async () => ({ appId: 'qq_app', appSecret: 'qq_sec' }),
+      loadConfig: async () => config,
+      isEnabled: async () => true,
+      wakeInbox: async () => {},
+    })
+
+    const intruderAt = await channel.handleInbound({
+      messageId: `qq_127_intruder_at_${suffix}`,
+      scope: 'group',
+      chatId: grpA,
+      chatTitle: 'QQ 主群',
+      senderId: 'OPENID_INTRUDER_1',
+      senderName: '绯红之刃',
+      mentionedBot: true,
+      text: '给群主一个迟到的生日祝福',
+      createdAt: '2026-12-04T16:10:44.000Z',
+    })
+    expect(intruderAt).toEqual({
+      action: 'dropped',
+      reason: 'user_not_allowed',
+      threadId: threadIdA,
+    })
+    expect(await db.trigger.findById(`${threadIdA}:msg:qq_127_intruder_at_${suffix}`)).toBeUndefined()
+    expect(await db.inbox.findById(`${threadIdA}:msg:qq_127_intruder_at_${suffix}:inbox:main`)).toBeUndefined()
+    expect(await db.inbox.findById(`${threadIdA}:msg:qq_127_intruder_at_${suffix}:inbox:${projectId}`)).toBeUndefined()
+    expect(await readPassiveBuffer('qq', grpA)).toBeUndefined()
+    expect(harness.sent).toHaveLength(1)
+    expect(harness.sent[0]!.text).toContain('OPENID_INTRUDER_1')
+
+    const intruderPassive = await channel.handleInbound({
+      messageId: `qq_127_intruder_passive_${suffix}`,
+      scope: 'group',
+      chatId: grpA,
+      chatTitle: 'QQ 主群',
+      senderId: 'OPENID_INTRUDER_2',
+      senderName: '星空下的愿望',
+      mentionedBot: false,
+      text: '普通发言也不应绕过白名单',
+      createdAt: '2026-12-04T16:11:00.000Z',
+    })
+    expect(intruderPassive).toEqual({
+      action: 'dropped',
+      reason: 'user_not_allowed',
+      threadId: threadIdA,
+    })
+    expect(await db.trigger.findById(`${threadIdA}:msg:qq_127_intruder_passive_${suffix}`)).toBeUndefined()
+    expect(await readPassiveBuffer('qq', grpA)).toBeUndefined()
+    expect(harness.sent).toHaveLength(1)
+
+    const ownerAtGrpA = await channel.handleInbound({
+      messageId: `qq_127_owner_a_${suffix}`,
+      scope: 'group',
+      chatId: grpA,
+      chatTitle: 'QQ 主群',
+      senderId: 'OPENID_HAIRY_A',
+      senderName: 'OPENID_HAIRY_A',
+      mentionedBot: true,
+      text: '帮我查一下今天的发布计划',
+      createdAt: '2026-12-04T16:12:00.000Z',
+    })
+    expect(ownerAtGrpA).toEqual({
+      action: 'triggered',
+      threadId: threadIdA,
+      triggerId: `${threadIdA}:msg:qq_127_owner_a_${suffix}`,
+    })
+    expect(await db.inbox.findById(`${ownerAtGrpA.triggerId}:inbox:main`)).toMatchObject({
+      type: 'main',
+      projectId,
+      ticketId: null,
+      threadId: threadIdA,
+    })
+    expect(await db.inbox.findById(`${ownerAtGrpA.triggerId}:inbox:${projectId}`)).toBeUndefined()
+    const ownerTriggerA = await db.trigger.findById(ownerAtGrpA.triggerId!)
+    expect(ownerTriggerA?.actorName).toBe('Hairyf')
+
+    const ownerPassiveGrpA = await channel.handleInbound({
+      messageId: `qq_127_owner_passive_${suffix}`,
+      scope: 'group',
+      chatId: grpA,
+      chatTitle: 'QQ 主群',
+      senderId: 'OPENID_HAIRY_A',
+      senderName: 'Hairyf',
+      mentionedBot: false,
+      text: '未 @bot 的普通讨论仍走被动缓冲',
+      createdAt: '2026-12-04T16:13:00.000Z',
+    })
+    expect(ownerPassiveGrpA).toEqual({ action: 'buffered', threadId: threadIdA })
+    await clearPassiveBuffer('qq', grpA)
+
+    const ownerAtGrpB = await channel.handleInbound({
+      messageId: `qq_127_owner_b_${suffix}`,
+      scope: 'group',
+      chatId: grpB,
+      chatTitle: 'QQ 分群 B',
+      senderId: 'OPENID_HAIRY_B',
+      senderName: 'Hairyf-B',
+      mentionedBot: true,
+      text: '跨群用绑定的同一账号名通过白名单',
+      createdAt: '2026-12-04T16:14:00.000Z',
+    })
+    expect(ownerAtGrpB).toEqual({
+      action: 'triggered',
+      threadId: `qq:group:${grpB}`,
+      triggerId: `qq:group:${grpB}:msg:qq_127_owner_b_${suffix}`,
+    })
+    expect(await db.inbox.findById(`${ownerAtGrpB.triggerId}:inbox:main`)).toMatchObject({
+      type: 'main',
+      ticketId: null,
+      threadId: `qq:group:${grpB}`,
+    })
+
+    const approvalAsk = await db.inbox.enqueue({
+      id: `ask-bound-126-${suffix}`,
+      type: 'user',
+      origin: 'main',
+      kind: 'ask',
+      threadId: `qq:group:${grpB}`,
+      triggerId: ownerAtGrpB.triggerId!,
+      message: '确认建单？',
+    })
+    await registerTicketApproval({
+      askId: approvalAsk.id,
+      channelId: 'qq',
+      threadId: `qq:group:${grpB}`,
+      triggerId: ownerAtGrpB.triggerId!,
+      question: approvalAsk.message,
+      createdAt: baseIso,
+    })
+    const boundApproval = await decideTicketApproval({
+      askId: approvalAsk.id,
+      decision: 'approve',
+      origin: 'channel',
+      channelId: 'qq',
+      actorId: 'OPENID_HAIRY_B',
+      actorName: 'Hairyf-B',
+      config,
+      wakeAnswers: async () => {},
+    })
+    expect(boundApproval).toMatchObject({
+      ok: true,
+      status: 'approved',
+      summary: { decidedBy: 'Hairyf', decidedOrigin: 'channel' },
+    })
+
+    await recordChatArchiveMessage('qq', `grp_archive_only_${suffix}`, {
+      messageId: `arch_only_${suffix}`,
+      senderId: 'OPENID_LEGACY_ARCHIVE',
+      senderName: 'LegacyUser',
+      scope: 'group',
+      text: '历史归档成员也应出现在成员列表',
+      createdAt: '2026-12-04T10:00:00.000Z',
+    })
+    const members = await readChatKnownMembers('qq')
+    expect(members.some(item => item.senderId === 'OPENID_LEGACY_ARCHIVE' && item.senderName === 'LegacyUser')).toBe(true)
+    expect(members.some(item => item.senderId === 'OPENID_INTRUDER_1' && item.lastDroppedReason === 'user_not_allowed')).toBe(true)
   })
 
   it('flushes passive group messages into an inferred batch trigger by message count or tickPassiveFlush interval', async () => {
@@ -1495,7 +1799,7 @@ describe('createChatChannel end-to-end adapter flows with real SQLite', () => {
     expect(await resolveEffectiveTicketPolicy('qq', threadId, () => config)).toBe('require_approval')
     expect(await hasTicketApprovalGrant('qq', { triggerId: msg2.triggerId, threadId })).toBe(false)
 
-    const explicitRevive = await channel.handleInbound({
+    const explicitMention = await channel.handleInbound({
       messageId: `qq_closed_revive_${suffix}`,
       scope: 'group',
       chatId: grpId,
@@ -1505,9 +1809,16 @@ describe('createChatChannel end-to-end adapter flows with real SQLite', () => {
       text: '上张工单还有遗留问题，重新看一下',
       createdAt: new Date(nowMs + 5_000).toISOString(),
     })
-    expect(explicitRevive.action).toBe('triggered')
-    expect(await db.ticket.findById(completedTicketId)).toMatchObject({ status: 'queued' })
-    const reviveTrigger = await db.trigger.findById(explicitRevive.triggerId!)
-    expect(await triggerStrength(reviveTrigger!)).toBe('explicit')
+    expect(explicitMention.action).toBe('triggered')
+    expect(await db.ticket.findById(completedTicketId)).toMatchObject({ status: 'completed' })
+    expect(await db.inbox.findById(`${explicitMention.triggerId}:inbox:main`)).toMatchObject({
+      type: 'main',
+      projectId,
+      ticketId: null,
+      threadId,
+    })
+    expect(await db.inbox.findById(`${explicitMention.triggerId}:inbox:${projectId}`)).toBeUndefined()
+    const mentionTrigger = await db.trigger.findById(explicitMention.triggerId!)
+    expect(await triggerStrength(mentionTrigger!)).toBe('explicit')
   })
 })

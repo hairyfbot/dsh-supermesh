@@ -132,9 +132,25 @@ export interface ChatGroupOverride {
   observerCriteria?: Partial<ChatObserverCriteria>
 }
 
+export interface ChatUserBinding {
+  account: string
+  userIds: string[]
+}
+
+export interface ChatKnownMember {
+  senderId: string
+  senderName: string
+  scope: ChatScope
+  chatId: string
+  chatTitle?: string
+  lastSeenAt: string
+  lastDroppedReason?: 'user_denied' | 'user_not_allowed'
+}
+
 export interface ChatAccessPolicy {
   allowUsers: string[]
   denyUsers: string[]
+  bindings?: ChatUserBinding[]
 }
 
 export interface ChatChannelConfig extends ChatTriggerPolicy {

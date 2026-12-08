@@ -116,6 +116,14 @@ export function MessageStream({
                           <span className="truncate text-[13px] leading-5 font-medium text-(--dsw-alias-label-primary)">
                             {msg.senderName}
                           </span>
+                          {!msg.isBot && msg.senderId && msg.senderId !== msg.senderName && (
+                            <span
+                              title={msg.senderId}
+                              className="max-w-36 truncate font-mono text-[11px] leading-4 text-(--dsw-alias-label-tertiary)"
+                            >
+                              {msg.senderId}
+                            </span>
+                          )}
                           <Tag tone={meta.tone}>{t(meta.label)}</Tag>
                           {msg.imagePaths && msg.imagePaths.length > 0 && (
                             <Tag tone="outline">{t('chatMessageImageCount', { count: msg.imagePaths.length })}</Tag>
