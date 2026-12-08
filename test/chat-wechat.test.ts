@@ -445,7 +445,7 @@ describe('wechat driver end-to-end against local iLink HTTP server (zero mocks)'
       },
     )
 
-    await waitForCondition(() => received.length === 2)
+    await waitForCondition(() => received.length === 2 && driver.stateStore.getCursor() === 'buf_step_2')
     expect(received.map(item => item.messageId)).toEqual(['msg_1', 'msg_2'])
     expect(driver.stateStore.getCursor()).toBe('buf_step_2')
 
