@@ -105,6 +105,7 @@ describe('supermesh services composed with the installed official runtime', () =
     ['sendEndedWorker', 'send resumes an ended worker session instead of being rejected and forcing a full re-dispatch'],
     ['roleMarker', 'only the four role sessions receive the bot identity marker'],
     ['sendDelivery', 'running sessions steer at the next step while idle sessions and explicit queues open a new turn'],
+    ['trustedHostOrigin', 'authorize delegates Host/Origin trust and owner authentication to connection.admit so configured trustedHosts succeed'],
   ])('%s: %s', async (name) => {
     const output = await runCase(name)
     expect(output).toContain(`SUPERMESH_RUNTIME_PASS ${name} DSH=`)

@@ -1,4 +1,5 @@
 /// <reference types="node" />
+import type { PeerAdmission } from '@deepseek-ai/dsh-client-connection'
 import type { H3Event } from 'h3'
 import { defineWebServer } from 'dsh-h3'
 import { getServerOptions } from 'dsh-h3/utils'
@@ -54,18 +55,19 @@ import triggerGet from '@/server/routes/trigger.get'
 import workerGet from '@/server/routes/worker.get'
 
 export interface ServerOptions {
-  owner: (event: H3Event) => boolean | Promise<boolean>
-  origin: string
+  admit: (event: H3Event) => PeerAdmission | Promise<PeerAdmission>
 }
 
 export const authorize = defineHandler(async (event) => {
   const options = getServerOptions<ServerOptions>(event)
   event.res.headers.set('cache-control', 'no-store')
-  const origin = event.req.headers.get('origin')
-  const host = event.req.headers.get('host')
-  if ((origin && origin !== options.origin) || (host && host !== new URL(options.origin).host))
-    throw new HTTPError({ status: 403, message: 'origin_denied' })
-  if (!options.owner || !await options.owner(event))
+  const admission = await options.admit(event)
+  if ('rejection' in admission) {
+    if (admission.rejection === 403)
+      throw new HTTPError({ status: 403, message: 'origin_denied' })
+    throw new HTTPError({ status: 401, message: 'owner_required' })
+  }
+  if (admission.peer.principal.kind !== 'owner')
     throw new HTTPError({ status: 401, message: 'owner_required' })
 })
 
