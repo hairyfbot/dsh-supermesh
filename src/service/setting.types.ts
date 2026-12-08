@@ -11,6 +11,7 @@ export interface Settings {
   autoMerge: boolean
   autoMergeMaxLines: number
   autoArchiveWorkers: boolean
+  inboxPush: boolean
   deliveryMaxAttempts: number
   deliveryRetryCeilingSeconds: number
   collectIntervalSeconds: number

@@ -9,6 +9,7 @@ import { getServerContext } from 'dsh-h3/utils'
 import { db } from '@/database'
 import { server } from '@/server'
 import { storage } from '@/storage'
+import { orchestratorId } from '@/storage/orchestrator'
 import { defineService } from '@/utils/service'
 
 export const roleModel = defineService({
@@ -90,7 +91,7 @@ async function roleSessionIds(role: RoleName): Promise<string[]> {
   if (role === 'observer')
     return []
   if (role === 'main') {
-    const id = await storage.getItem<string>('orchestrator.id')
+    const id = await orchestratorId(() => storage.getItem<string>('orchestrator.id'))
     return id ? [id] : []
   }
   if (role === 'project')

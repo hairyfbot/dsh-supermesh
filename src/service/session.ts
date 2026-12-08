@@ -18,6 +18,7 @@ import { server } from '@/server'
 import { inbox } from '@/service/inbox'
 import { setting } from '@/service/setting'
 import { storage } from '@/storage'
+import { orchestratorId } from '@/storage/orchestrator'
 import { defineService } from '@/utils/service'
 
 type Role = 'main' | 'project' | 'supervisor' | 'worker'
@@ -82,7 +83,7 @@ export const session = defineService({
     }
     await bindWorkspace(agent.session.id, agent.session.header.cwd)
     if (role === 'main')
-      await storage.setItem('orchestrator.id', agent.session.id)
+      await orchestratorId(() => storage.setItem('orchestrator.id', agent.session.id))
     return role
   },
   start(): () => Promise<void> {
@@ -151,7 +152,7 @@ export const session = defineService({
       return preset === presets.project ? { role: 'project', projectId: project.id } : null
     if (supervisor)
       return preset === presets.supervisor && supervisor.status === 'active' ? { role: 'supervisor', supervisorId: supervisor.id } : null
-    return preset === presets.main && await storage.getItem<string>('orchestrator.id') === id ? { role: 'main' } : null
+    return preset === presets.main && await orchestratorId(() => storage.getItem<string>('orchestrator.id')) === id ? { role: 'main' } : null
   },
   /**
    * 按会话日志重建一个 Session 实例。没有活动 Agent 的票（Worker 已结束）也要能读
@@ -171,7 +172,7 @@ export const session = defineService({
     }
   },
   async findMain(): Promise<string | null> {
-    const id = await storage.getItem<string>('orchestrator.id')
+    const id = await orchestratorId(() => storage.getItem<string>('orchestrator.id'))
     return id && (await session.resolve(id))?.role === 'main' ? id : null
   },
   create: singlet(
@@ -237,7 +238,7 @@ export const session = defineService({
       if (id !== requestedId)
         throw new Error('session_identity_conflict')
       if (role === 'main')
-        await storage.setItem('orchestrator.id', id)
+        await orchestratorId(() => storage.setItem('orchestrator.id', id))
       if (project && role === 'project')
         await db.project.setOrchestrator(project.id, id, new Date().toISOString())
       if (supervisor && role === 'supervisor')

@@ -50,6 +50,15 @@ try {
   assert.equal((await setting.save({ autoArchiveWorkers: false })).autoArchiveWorkers, false)
   assert.equal((await setting.save({ autoMerge: true })).autoMerge, true)
   assert.equal((await setting.load()).autoMerge, true)
+  assert.equal((await setting.load()).inboxPush, true, 'Inbox 推送默认开启')
+  assert.equal((await setting.save({ inboxPush: false })).inboxPush, false)
+  assert.equal((await setting.load()).inboxPush, false, '关闭后的开关必须落盘保留')
+  assert.equal(JSON.parse(await readFile(join(process.env.DSH_HOME, '.supermesh', 'setting.json'), 'utf8')).inboxPush, false)
+  assert.equal((await setting.save({ inboxPush: true })).inboxPush, true)
+  for (const inboxPush of ['yes', 1, null]) {
+    await assert.rejects(setting.save({ inboxPush }), { message: 'invalid_config' })
+  }
+  assert.equal((await setting.load()).inboxPush, true, '非法取值不得改动已保存的开关')
   assert.equal((await setting.load()).workerPreset, null)
   assert.equal((await setting.save({ workerPreset: 'ptc' })).workerPreset, 'ptc')
   assert.equal((await setting.load()).workerPreset, 'ptc')

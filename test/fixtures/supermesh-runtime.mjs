@@ -1513,6 +1513,33 @@ const cases = {
     const history = await session.history(supervisor.sessionId)
     assert.equal(history.events.some(event => event.type === 'user/message' && event.data.content.some(part => part.type === 'text' && part.text.includes('两个仓库互相等'))), false, 'the opening payload must not be pasted into the supervisor conversation')
   },
+  async inboxPushToggle() {
+    const { setting } = await import('@/service/setting.ts')
+    const p = await project('push-toggle-project')
+    const notices = () => runtime.proposals.flatMap(item => item.messages).filter(message => message.source.kind === 'supermesh-mailbox')
+    assert.equal((await setting.load()).inboxPush, true, 'Inbox 推送必须默认开启')
+    await setting.save({ inboxPush: false })
+    await enqueue('push-main', 'main')
+    await enqueue('push-project', 'project', { projectId: p.id })
+    await inbox.deliver()
+    await settle()
+    const main = await session.findMain()
+    const manager = (await db.project.findById(p.id)).orchestratorSessionId
+    assert.equal(typeof main, 'string', '关闭推送后邮件仍要投进主编排会话')
+    assert.equal(typeof manager, 'string', '关闭推送后邮件仍要投进项目编排会话')
+    assert.equal(notices().length, 0, '关闭后不得推送任何 Inbox 通知')
+    // 只停推送不停接收：邮箱照常可读，邮件仍待处理。
+    assert.equal((await inbox.peek(main)).pendingCount, 1)
+    assert.equal((await inbox.peek(manager)).pendingCount, 1)
+    assert.equal((await inbox.read(manager)).messages[0].message, 'Private payload push-project')
+    await setting.save({ inboxPush: true })
+    await inbox.deliver()
+    await expectWake(main, 1)
+    await expectWake(manager, 1)
+    await inbox.deliver()
+    await settle()
+    assert.equal(notices().length, 2, '同一批待处理邮件只推一条，重复投递不得刷屏')
+  },
   async trustedHostOrigin() {
     const { H3 } = await import('h3')
     const { authorize } = await import('@/server/index.ts')

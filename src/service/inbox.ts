@@ -37,6 +37,9 @@ export const inbox = defineService({
     async (agent: Agent): Promise<void> => {
       if (agent.status !== 'idle')
         return
+      // 开关关掉的只是这条通知：邮件照常入库、邮箱照常可读，编排不再被自动叫醒。
+      if (!(await setting.load()).inboxPush)
+        return
       const mailbox = await inbox.peek(agent.session.id)
       if (!mailbox)
         return
