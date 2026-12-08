@@ -65,6 +65,7 @@ import {
 import { db } from '@/database'
 import { latestTriggerStrength, triggerStrength } from '@/service/admission'
 import { chat } from '@/service/chat'
+import { setting } from '@/service/setting'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 const suffix = randomUUID().slice(0, 8)
@@ -1896,5 +1897,70 @@ describe('createChatChannel end-to-end adapter flows with real SQLite', () => {
     expect(dmDetail.messages.map(m => ({ id: m.messageId, status: m.status }))).toEqual([
       { id: `m128_dm_${suffix}`, status: 'direct' },
     ])
+  })
+
+  it('stops a permanently stalled reply from blocking later replies in the same thread and reports replies held behind an in-flight one (issue #133)', async () => {
+    const harness = createMemoryDriver('feishu')
+    const config = normalizeChatConfig({ passiveGroupEnabled: true, passiveTicketPolicy: 'require_approval' })
+    const channel = createChatChannel(harness.driver, {
+      loadCredentials: async () => ({ appId: 'cli_feishu', appSecret: 'sec_feishu' }),
+      loadConfig: async () => config,
+      isEnabled: async () => true,
+      wakeInbox: async () => {},
+    })
+
+    const chatId = `oc_queue_${suffix}`
+    const inbound = await channel.handleInbound({
+      messageId: `om_queue_${suffix}`,
+      scope: 'group',
+      chatId,
+      chatTitle: '排队保护群',
+      senderId: 'ou_dev',
+      senderName: 'Dev',
+      mentionedBot: true,
+      text: '@bot ping',
+      createdAt: '2026-12-04T13:00:00.000Z',
+    })
+    expect(inbound.action).toBe('triggered')
+    const threadId = inbound.threadId!
+    const triggerId = inbound.triggerId!
+    const reply = (id: string, message: string) => db.inbox.enqueue({
+      id: `${id}-${suffix}`,
+      type: 'user',
+      origin: 'main',
+      kind: 'notice',
+      threadId,
+      triggerId,
+      message,
+    })
+
+    const stalled = await reply('notice-stalled', '历史回复：结果未知')
+    await db.inbox.markStalled(stalled.id, 'transport_unknown')
+    const later = await reply('notice-later', 'ping，在的。')
+    expect(await channel.publish(later.id)).toMatchObject({ ok: true })
+    expect(harness.sent.map(item => item.inboxId)).toEqual([later.id])
+    expect(await db.inbox.findById(later.id)).toMatchObject({ status: 'done' })
+    expect(await db.inbox.findById(stalled.id)).toMatchObject({ status: 'stalled', deliveryError: 'transport_unknown' })
+
+    const inFlight = await reply('notice-inflight', '在途回复：发送结果未知')
+    await db.inbox.recordDeliveryFailure(inFlight.id, 'publishing', new Date().toISOString())
+    const behind = await reply('notice-behind', '排在在途回复后面的回复')
+
+    const { deliveryMaxAttempts } = await setting.load()
+    for (let attempt = 1; attempt < deliveryMaxAttempts; attempt += 1) {
+      expect(await channel.publish(behind.id)).toEqual({ ok: false, reason: 'earlier_delivery_pending' })
+      const held = await db.inbox.findById(behind.id)
+      expect(held).toMatchObject({ status: 'pending', deliveryAttempts: attempt, deliveryError: 'earlier_delivery_pending' })
+      expect(held!.nextRetryAt).not.toBeNull()
+      expect(await db.inbox.findById(`supermesh:reply-failed:${behind.id}`)).toBeUndefined()
+      await db.inbox.update(behind.id, { nextRetryAt: null })
+    }
+    expect(await channel.publish(behind.id)).toEqual({ ok: false, reason: 'earlier_delivery_pending' })
+    expect(harness.sent.map(item => item.inboxId)).toEqual([later.id])
+    expect(await db.inbox.findById(behind.id)).toMatchObject({ status: 'stalled', deliveryError: 'earlier_delivery_pending' })
+    const failed = await db.inbox.findById(`supermesh:reply-failed:${behind.id}`)
+    expect(failed).toMatchObject({ type: 'main', kind: 'notice', status: 'pending' })
+    expect(failed!.message).toContain('排在在途回复后面的回复')
+    expect(failed!.message).toContain('earlier_delivery_pending')
   })
 })

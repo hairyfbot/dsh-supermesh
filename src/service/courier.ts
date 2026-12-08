@@ -266,11 +266,14 @@ export const courier = defineService({
         if (row.nextRetryAt && row.nextRetryAt > now())
           return { ok: false, reason: 'retry_pending' }
         for (const previous of await db.inbox.listOutgoing()) {
-          if (previous.id === row.id || previous.seq >= row.seq || previous.ticketId !== row.ticketId || previous.status === 'done')
+          // 只有真正在途的行才挡路：stalled 的行已经永久失败并通知过编排，再让它挡着会把这话题的回复永久堵死。
+          if (previous.id === row.id || previous.seq >= row.seq || previous.ticketId !== row.ticketId || previous.status !== 'pending' || previous.deliveryError !== 'publishing')
             continue
           const priorThread = previous.threadId ?? (previous.triggerId ? (await db.trigger.findById(previous.triggerId))?.threadId : undefined)
-          if (priorThread === thread.id && !(await courier.state<Receipt>(port.channel, scope, `comment:${previous.id}`)))
+          if (priorThread === thread.id && !(await courier.state<Receipt>(port.channel, scope, `comment:${previous.id}`))) {
+            await courier.blocked(row, 'earlier_delivery_pending')
             return { ok: false, reason: 'earlier_delivery_pending' }
+          }
         }
         const comments = await port.comments(target, signal)
         const existing = comments.filter(comment => port.authorId(comment) === environment.providerId && port.body(comment).includes(marker))
@@ -342,6 +345,24 @@ export const courier = defineService({
           publishing.delete(key)
       }
     })
+  },
+  /**
+   * 被同话题更早的在途回复挡住：记一次失败，到上限就 stall 并通知编排。
+   *
+   * 排队保护自己不能静默：排在前面那条一旦永远送不出去，后面的回复必须让编排知道没到，
+   * 否则工具早就回过 queued，人却一直等一条永远不来的消息。
+   */
+  async blocked(row: InboxRow, reason: string): Promise<void> {
+    if (row.status !== 'pending')
+      return
+    const settings = await setting.load()
+    const attempts = row.deliveryAttempts + 1
+    if (attempts >= settings.deliveryMaxAttempts) {
+      await courier.stall(row, reason)
+      return
+    }
+    const seconds = Math.min(2 ** attempts, settings.deliveryRetryCeilingSeconds)
+    await db.inbox.recordDeliveryFailure(row.id, reason, new Date(Date.now() + seconds * 1000).toISOString())
   },
   /**
    * 一条对外回复彻底送不出去：标成 stalled，并告诉它的编排。

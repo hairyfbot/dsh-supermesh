@@ -31,11 +31,7 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.on('session/event', handleSessionEvent)
 
   await ctx.effect(() => server(ctx, {
-    origin: ctx.webServer.getOrigin(),
-    owner: (event) => {
-      const admission = ctx.connection.admit({ headers: event.req.headers })
-      return !('rejection' in admission) && admission.peer.principal.kind === 'owner'
-    },
+    admit: event => ctx.connection.admit({ headers: event.req.headers }),
   }), 'supermesh:routes')
 
   await ctx.effect(() => runtime.start(), 'supermesh:runtime')
