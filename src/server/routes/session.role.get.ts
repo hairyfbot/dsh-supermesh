@@ -1,10 +1,11 @@
 import { defineHandler } from 'h3'
 import { db } from '@/database'
 import { storage } from '@/storage'
+import { orchestratorId } from '@/storage/orchestrator'
 
 export default defineHandler(async () => {
   const [mainSessionId, projects, supervisors, workers] = await Promise.all([
-    storage.getItem<string>('orchestrator.id'),
+    orchestratorId(() => storage.getItem<string>('orchestrator.id')),
     db.project.listAll(),
     db.supervisor.listByStatus('active'),
     db.worker.listRecent(),
