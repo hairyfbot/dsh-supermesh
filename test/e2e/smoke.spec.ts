@@ -20,9 +20,9 @@ describe('supermesh in the official DSH shell', () => {
     openedUrl = (await commands.openDshPage()).url
   })
   afterEach(async () => {
-    const restored = await commands.supermeshRequest('/api/supermesh/setting', 'PATCH', { maxWorkers: 10 })
+    const restored = await commands.supermeshRequest('/api/supermesh/setting', 'PATCH', { maxWorkers: 10, inboxPush: true })
     expect(restored.status).toBe(200)
-    expect(restored.body).toMatchObject({ maxWorkers: 10 })
+    expect(restored.body).toMatchObject({ maxWorkers: 10, inboxPush: true })
   })
   afterAll(async () => {
     await commands.closeDsh()
@@ -52,7 +52,7 @@ describe('supermesh in the official DSH shell', () => {
     expect(status.status).toBe(200)
     expect(status.body).toMatchObject({ state: 'idle', reason: null })
     expect(setting.status).toBe(200)
-    expect(setting.body).toMatchObject({ maxWorkers: 10, autoMerge: false })
+    expect(setting.body).toMatchObject({ maxWorkers: 10, autoMerge: false, inboxPush: true })
     expect(await commands.getDshErrors()).toEqual([])
   })
 
@@ -66,5 +66,23 @@ describe('supermesh in the official DSH shell', () => {
     const setting = await commands.supermeshRequest('/api/supermesh/setting', 'GET')
     expect(setting.status).toBe(200)
     expect(setting.body).toMatchObject({ maxWorkers: 3, autoMerge: false })
+  })
+
+  it('persists the Inbox push switch through the real settings API and rejects a non-boolean without changing it', async () => {
+    const initial = await commands.supermeshRequest('/api/supermesh/setting', 'GET')
+    expect(initial.status).toBe(200)
+    expect(initial.body).toMatchObject({ inboxPush: true })
+    const disabled = await commands.supermeshRequest('/api/supermesh/setting', 'PATCH', { inboxPush: false })
+    expect(disabled.status).toBe(200)
+    expect(disabled.body).toMatchObject({ inboxPush: false })
+    const reloaded = await commands.supermeshRequest('/api/supermesh/setting', 'GET')
+    expect(reloaded.status).toBe(200)
+    expect(reloaded.body).toMatchObject({ inboxPush: false })
+    const invalid = await commands.supermeshRequest('/api/supermesh/setting', 'PATCH', { inboxPush: 'off' })
+    expect(invalid.status).toBe(400)
+    expect(invalid.body).toMatchObject({ message: 'invalid_config' })
+    const kept = await commands.supermeshRequest('/api/supermesh/setting', 'GET')
+    expect(kept.body).toMatchObject({ inboxPush: false })
+    expect(await commands.getDshErrors()).toEqual([])
   })
 })

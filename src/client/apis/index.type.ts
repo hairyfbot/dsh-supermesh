@@ -669,6 +669,7 @@ export type GetApiSupermeshSettingResponse = {
   autoMerge: false | true;
   autoMergeMaxLines: number;
   autoArchiveWorkers: false | true;
+  inboxPush: false | true;
   deliveryMaxAttempts: number;
   deliveryRetryCeilingSeconds: number;
   collectIntervalSeconds: number;
@@ -684,6 +685,7 @@ export type PatchApiSupermeshSettingResponse = {
   autoMerge: false | true;
   autoMergeMaxLines: number;
   autoArchiveWorkers: false | true;
+  inboxPush: false | true;
   deliveryMaxAttempts: number;
   deliveryRetryCeilingSeconds: number;
   collectIntervalSeconds: number;
@@ -803,6 +805,7 @@ export interface PatchApiSupermeshSettingBody {
   autoMerge?: undefined | false | true;
   autoMergeMaxLines?: undefined | number;
   autoArchiveWorkers?: undefined | false | true;
+  inboxPush?: undefined | false | true;
   deliveryMaxAttempts?: undefined | number;
   deliveryRetryCeilingSeconds?: undefined | number;
   collectIntervalSeconds?: undefined | number;

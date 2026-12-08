@@ -2,12 +2,13 @@ import type { SegmentedTab } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ReactNode } from 'react'
 import type { Page, TabKind } from '@/client/store'
-import { Button, SegmentedTabs } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, SegmentedTabs, Switch as SwitchControl } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useAsyncFn } from '@reause/core'
-import { useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId } from 'react'
 import { Case, Switch } from 'react-if-lite'
-import { putApiSupermeshSessionMain } from '@/client/apis'
+import { getApiSupermeshSetting, patchApiSupermeshSetting, putApiSupermeshSessionMain } from '@/client/apis'
+import { keys } from '@/client/config/query-keys'
 import { useDshContext } from '@/client/hooks/use-dsh-context'
 import { useActions, useStore } from '@/client/hooks/use-store'
 import { useTranslation } from '@/client/hooks/use-translation'
@@ -46,8 +47,10 @@ export function Panel(): ReactNode {
       ctx.uiWorkspace.openSession(result.sessionId as SessionId)
   })
   const client = useQueryClient()
-  const [refreshing, refresh] = useAsyncFn(async () => {
-    await client.invalidateQueries()
+  const settings = useQuery({ queryKey: keys.setting, queryFn: () => getApiSupermeshSetting() })
+  const togglePush = useMutation({
+    mutationFn: (inboxPush: boolean) => patchApiSupermeshSetting({ inboxPush }),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.setting }),
   })
   const selectedTicketId = useStore(state => state.navigation.ticketId)
   const page = useStore(state => state.navigation.page)
@@ -67,7 +70,8 @@ export function Panel(): ReactNode {
               <p className="mt-1 text-[13px] leading-5 text-(--dsw-alias-label-secondary)">{t('desc')}</p>
             </div>
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" disabled={refreshing.loading} onClick={() => void refresh()}>{refreshing.loading ? '刷新中…' : '刷新'}</Button>
+              <span className="text-[13px] leading-5 text-(--dsw-alias-label-secondary)">{t('inboxPush')}</span>
+              <SwitchControl checked={settings.data?.inboxPush ?? true} disabled={!settings.data || togglePush.isPending} label={t('inboxPush')} onChange={inboxPush => togglePush.mutate(inboxPush)} />
               <Button variant="outline" size="sm" disabled={opening.loading} onClick={() => void openMain()}>{t('openMainSession')}</Button>
             </div>
           </div>
@@ -75,6 +79,8 @@ export function Panel(): ReactNode {
         </header>
         <div id={`${tabsId}-${tab}-panel`} role="tabpanel" aria-labelledby={`${tabsId}-${tab}`} className="mt-6 flex w-full min-w-0 max-w-270 flex-none flex-col gap-6">
           {opening.error && <p role="alert">{opening.error.message}</p>}
+          {settings.error && <p role="alert">{settings.error.message}</p>}
+          {togglePush.error && <p role="alert">{t('inboxPushFailed')}</p>}
           <Switch value={page}>
             <Case cond="overview"><Overview /></Case>
             <Case cond="ticket"><Ticket /></Case>

@@ -13,6 +13,7 @@ const defaults: Settings = {
   autoMerge: false,
   autoMergeMaxLines: 200,
   autoArchiveWorkers: false,
+  inboxPush: true,
   deliveryMaxAttempts: 3,
   deliveryRetryCeilingSeconds: 60,
   collectIntervalSeconds: 60,
@@ -77,7 +78,7 @@ function valid(value: unknown, allowEmpty = false): value is SettingsPatch {
   return entries.every(([key, entry]) => {
     if (key === 'administrators')
       return Array.isArray(entry) && entry.length <= 100 && entry.every(name => typeof name === 'string' && /^[a-z0-9][\w.-]{0,254}$/i.test(name.trim()))
-    if (key === 'autoMerge' || key === 'autoArchiveWorkers')
+    if (key === 'autoMerge' || key === 'autoArchiveWorkers' || key === 'inboxPush')
       return typeof entry === 'boolean'
     if (key === 'inferred')
       return entry === 'off' || entry === 'observe' || entry === 'auto'
