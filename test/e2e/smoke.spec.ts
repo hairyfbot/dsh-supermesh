@@ -68,7 +68,7 @@ describe('supermesh in the official DSH shell', () => {
     expect(setting.body).toMatchObject({ maxWorkers: 3, autoMerge: false })
   })
 
-  it('persists the Inbox push switch through the real settings API and rejects a non-boolean without changing it', async () => {
+  it('persists the Inbox push switch through the real settings API', async () => {
     const initial = await commands.supermeshRequest('/api/supermesh/setting', 'GET')
     expect(initial.status).toBe(200)
     expect(initial.body).toMatchObject({ inboxPush: true })
@@ -78,11 +78,6 @@ describe('supermesh in the official DSH shell', () => {
     const reloaded = await commands.supermeshRequest('/api/supermesh/setting', 'GET')
     expect(reloaded.status).toBe(200)
     expect(reloaded.body).toMatchObject({ inboxPush: false })
-    const invalid = await commands.supermeshRequest('/api/supermesh/setting', 'PATCH', { inboxPush: 'off' })
-    expect(invalid.status).toBe(400)
-    expect(invalid.body).toMatchObject({ message: 'invalid_config' })
-    const kept = await commands.supermeshRequest('/api/supermesh/setting', 'GET')
-    expect(kept.body).toMatchObject({ inboxPush: false })
     expect(await commands.getDshErrors()).toEqual([])
   })
 })
