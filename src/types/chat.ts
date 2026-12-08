@@ -28,7 +28,7 @@ export type ChatObserverRunOutcome = 'ignore' | 'notify' | 'suppressed' | 'error
 
 export type ChatObserverTriggerReason = 'count' | 'interval' | 'force_count' | 'force_wait' | 'manual'
 
-export type ChatMessageStatus = 'buffered' | 'dismissed' | 'notified' | 'direct' | 'bot' | 'archived'
+export type ChatMessageStatus = 'buffered' | 'dismissed' | 'notified' | 'direct' | 'followed' | 'bot' | 'archived'
 
 export interface ChatObserverCriteria {
   instructions: string

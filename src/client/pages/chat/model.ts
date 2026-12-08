@@ -58,6 +58,8 @@ export function messageStatusMeta(status: ChatRoomMessage['status']): {
       return { tone: 'quiet', label: 'chatStatusDismissed' }
     case 'direct':
       return { tone: 'info', label: 'chatStatusDirect' }
+    case 'followed':
+      return { tone: 'neutral', label: 'chatStatusFollowed' }
     case 'bot':
       return { tone: 'neutral', label: 'chatStatusBot' }
     case 'archived':

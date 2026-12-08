@@ -32,6 +32,7 @@ import {
 import {
   readChatKnownMembers,
   recordChatArchiveMessage,
+  recordChatRoomMeta,
 } from '@/channel/chat/archive'
 import {
   appendBufferedMessage,
@@ -63,6 +64,7 @@ import {
 } from '@/channel/chat/registry'
 import { db } from '@/database'
 import { latestTriggerStrength, triggerStrength } from '@/service/admission'
+import { chat } from '@/service/chat'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 const suffix = randomUUID().slice(0, 8)
@@ -1820,5 +1822,79 @@ describe('createChatChannel end-to-end adapter flows with real SQLite', () => {
     expect(await db.inbox.findById(`${explicitMention.triggerId}:inbox:${projectId}`)).toBeUndefined()
     const mentionTrigger = await db.trigger.findById(explicitMention.triggerId!)
     expect(await triggerStrength(mentionTrigger!)).toBe('explicit')
+  })
+
+  it('classifies non-@bot messages with triggerId as followed rather than direct while keeping @bot and direct-scope messages direct (issue #128)', async () => {
+    const grpId = `grp_128_${suffix}`
+    const dmId = `dm_128_${suffix}`
+
+    await recordChatRoomMeta('qq', {
+      chatId: grpId,
+      scope: 'group',
+      title: '消息状态回归群',
+      lastMessageAt: '2026-12-04T23:56:52.000Z',
+    })
+    await recordChatArchiveMessage('qq', grpId, {
+      messageId: `m128_direct_${suffix}`,
+      senderId: 'u_1',
+      senderName: 'Hairyf',
+      scope: 'group',
+      mentionedBot: true,
+      triggerId: `qq:group:${grpId}:msg:m128_direct_${suffix}`,
+      text: '@bot 真正点名消息',
+      createdAt: '2026-12-04T23:55:00.000Z',
+    })
+    await recordChatArchiveMessage('qq', grpId, {
+      messageId: `m128_followed_${suffix}`,
+      senderId: 'u_2',
+      senderName: '星空下的愿望',
+      scope: 'group',
+      mentionedBot: false,
+      triggerId: `qq:group:${grpId}:msg:m128_followed_${suffix}`,
+      text: 'oioi',
+      createdAt: '2026-12-04T23:55:55.000Z',
+    })
+    await recordChatArchiveMessage('qq', grpId, {
+      messageId: `m128_archived_${suffix}`,
+      senderId: 'u_1',
+      senderName: 'Hairyf',
+      scope: 'group',
+      mentionedBot: false,
+      text: '普通归档闲聊',
+      createdAt: '2026-12-04T23:56:52.000Z',
+    })
+
+    const allDetail = await chat.getRoomDetail('qq', grpId)
+    expect(allDetail.messages.map(m => ({ id: m.messageId, status: m.status }))).toEqual([
+      { id: `m128_direct_${suffix}`, status: 'direct' },
+      { id: `m128_followed_${suffix}`, status: 'followed' },
+      { id: `m128_archived_${suffix}`, status: 'archived' },
+    ])
+
+    const directOnly = await chat.getRoomDetail('qq', grpId, { status: 'direct' })
+    expect(directOnly.messages.map(m => m.messageId)).toEqual([`m128_direct_${suffix}`])
+
+    const followedOnly = await chat.getRoomDetail('qq', grpId, { status: 'followed' })
+    expect(followedOnly.messages.map(m => m.messageId)).toEqual([`m128_followed_${suffix}`])
+
+    await recordChatRoomMeta('qq', {
+      chatId: dmId,
+      scope: 'direct',
+      title: '私聊测试',
+      lastMessageAt: '2026-12-04T23:57:00.000Z',
+    })
+    await recordChatArchiveMessage('qq', dmId, {
+      messageId: `m128_dm_${suffix}`,
+      senderId: dmId,
+      senderName: 'Hairyf',
+      scope: 'direct',
+      mentionedBot: false,
+      text: '私聊消息本身算直接触发',
+      createdAt: '2026-12-04T23:57:00.000Z',
+    })
+    const dmDetail = await chat.getRoomDetail('qq', dmId)
+    expect(dmDetail.messages.map(m => ({ id: m.messageId, status: m.status }))).toEqual([
+      { id: `m128_dm_${suffix}`, status: 'direct' },
+    ])
   })
 })

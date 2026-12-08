@@ -4,7 +4,7 @@ import { defineHandler, getQuery, getRouterParam, HTTPError } from 'h3'
 import { isChatChannelId } from '@/channel/chat'
 import { chat } from '@/service/chat'
 
-const MESSAGE_STATUSES = new Set<string>(['all', 'buffered', 'dismissed', 'notified', 'direct', 'bot', 'archived'])
+const MESSAGE_STATUSES = new Set<string>(['all', 'buffered', 'dismissed', 'notified', 'direct', 'followed', 'bot', 'archived'])
 
 export default defineHandler(async (event): Promise<ChatRoomDetailResult> => {
   const channelId = getRouterParam(event, 'channelId')?.trim() ?? ''

@@ -6,12 +6,13 @@ import { ActivityIcon } from '@/client/components/icons'
 import { useTranslation } from '@/client/hooks/use-translation'
 import { formatShortTime, messageStatusMeta } from '@/client/pages/chat/model'
 
-const STATUS_FILTERS: readonly { id: ChatMessageFilterStatus, label: 'chatStatusAll' | 'chatStatusBuffered' | 'chatStatusNotified' | 'chatStatusDismissed' | 'chatStatusDirect' | 'chatStatusBot' }[] = [
+const STATUS_FILTERS: readonly { id: ChatMessageFilterStatus, label: 'chatStatusAll' | 'chatStatusBuffered' | 'chatStatusNotified' | 'chatStatusDismissed' | 'chatStatusDirect' | 'chatStatusFollowed' | 'chatStatusBot' }[] = [
   { id: 'all', label: 'chatStatusAll' },
   { id: 'buffered', label: 'chatStatusBuffered' },
   { id: 'notified', label: 'chatStatusNotified' },
   { id: 'dismissed', label: 'chatStatusDismissed' },
   { id: 'direct', label: 'chatStatusDirect' },
+  { id: 'followed', label: 'chatStatusFollowed' },
   { id: 'bot', label: 'chatStatusBot' },
 ]
 

@@ -1292,15 +1292,18 @@ export const chat = defineService({
     const allMessages: ChatRoomMessageItem[] = archived.map((msg, index) => {
       const dismissed = dismissedByIndex.get(index)
       const notifyRun = notifiedByIndex.get(index)
+      const isDirect = Boolean(msg.mentionedBot || msg.scope === 'direct' || scope === 'direct')
       let status: ChatMessageStatus
       if (msg.isBot)
         status = 'bot'
       else if (bufferedIds.has(msg.messageId))
         status = 'buffered'
-      else if (msg.mentionedBot || (msg.triggerId && !notifyRun))
+      else if (isDirect)
         status = 'direct'
       else if (notifyRun)
         status = 'notified'
+      else if (msg.triggerId)
+        status = 'followed'
       else if (dismissed)
         status = 'dismissed'
       else
