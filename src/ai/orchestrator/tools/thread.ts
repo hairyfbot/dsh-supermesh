@@ -1,5 +1,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { hasTicketApprovalGrant, isChatChannelId } from '@/channel/chat'
 import { db } from '@/database'
+import { latestTriggerStrength } from '@/service/admission'
 import { session } from '@/service/session'
 
 export const triage_thread = defineTool({
@@ -89,6 +91,21 @@ export const attach_thread_to_ticket = defineTool({
     const thread = await db.thread.findById(args.threadId)
     if (!thread)
       throw new Error('话题不存在')
+    if (thread.kind === 'chat' && isChatChannelId(thread.channelId)) {
+      const admission = await latestTriggerStrength([thread.id])
+      if (admission) {
+        const trigger = await db.trigger.findById(admission.triggerId)
+        if (Boolean(trigger?.mentioned) && admission.strength !== 'explicit' && admission.strength !== 'self') {
+          const granted = await hasTicketApprovalGrant(thread.channelId, {
+            triggerId: admission.triggerId,
+            threadId: thread.id,
+          })
+          if (!granted) {
+            throw new Error(`触发 ${admission.triggerId} 的发送者不是管理员，不能将群聊话题挂载到工单或驱动既有任务。`)
+          }
+        }
+      }
+    }
     const links = await db.ticketThread.listByTicket(ticket.id)
     if (links.some(row => row.threadId === thread.id))
       return JSON.stringify({ linked: true, existing: true })

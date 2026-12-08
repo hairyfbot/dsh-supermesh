@@ -1,6 +1,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { isChatChannelId, normalizeAndValidateTicketApproval, registerTicketApproval } from '@/channel/chat'
 import { db } from '@/database'
+import { resolveChatTriggerAuthority } from '@/service/admission'
 import { chat } from '@/service/chat'
 import { session } from '@/service/session'
 
@@ -54,6 +55,13 @@ export const ask_user = defineTool({
     const thread = trigger ? await db.thread.findById(trigger.threadId) : null
     if (trigger && (!thread || thread.kind === 'ci' || (thread.kind !== 'chat' && !thread.url)))
       throw new Error('该触发没有可回复地址')
+
+    if (args.approval && trigger && thread?.kind === 'chat' && isChatChannelId(thread.channelId) && Boolean(trigger.mentioned)) {
+      const authority = await resolveChatTriggerAuthority(trigger, thread)
+      if (authority && !authority.canDispatch) {
+        throw new Error(`触发 ${trigger.id} 的发送者不是管理员，不得发起建单审批卡片：请直接用 reply_channel 自然婉拒，提示由管理员亲自 @ 发起任务。`)
+      }
+    }
 
     const approval = args.approval
       ? await normalizeAndValidateTicketApproval({ approval: args.approval, trigger, thread })

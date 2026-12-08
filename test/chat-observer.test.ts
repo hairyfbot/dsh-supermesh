@@ -1288,6 +1288,10 @@ describe('createChatChannel end-to-end observer concurrency, chitchat folding, c
       groups: [
         { chatId, name: '直达优先群', enabled: true, passiveGroupEnabled: true, passiveMessageCount: 2 },
       ],
+      access: {
+        allowUsers: ['u_lead'],
+        denyUsers: [],
+      },
     })
 
     let inFlightGate: Deferred<ChatObserverDecision> | null = null

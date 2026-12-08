@@ -29,6 +29,7 @@ export interface ChatGroupDraft {
   name: string
   enabled: boolean
   directEnabled: TriStateChoice
+  publicGroupChatEnabled: TriStateChoice
   passiveGroupEnabled: TriStateChoice
   passiveIntervalSeconds: string
   passiveMessageCount: string
@@ -47,6 +48,7 @@ export const MAX_OBSERVER_FORCE_WAIT_SECONDS = 86_400
 export const MAX_OBSERVER_COOLDOWN_SECONDS = 86_400
 export const MAX_OBSERVER_HOURLY_BUDGET = 1_000
 export const MAX_OBSERVER_INSTRUCTIONS_LENGTH = 2_000
+export const MAX_CHAT_PERSONA_LENGTH = 2_000
 export const MAX_OBSERVER_TOPICS = 50
 export const MAX_OBSERVER_TOPIC_LENGTH = 100
 
@@ -69,6 +71,7 @@ export function toGroupDrafts(groups: readonly ChatGroupOverride[]): ChatGroupDr
     name: group.name ?? '',
     enabled: group.enabled !== false,
     directEnabled: group.directEnabled === undefined ? 'inherit' : group.directEnabled ? 'on' : 'off',
+    publicGroupChatEnabled: group.publicGroupChatEnabled === undefined ? 'inherit' : group.publicGroupChatEnabled ? 'on' : 'off',
     passiveGroupEnabled: group.passiveGroupEnabled === undefined ? 'inherit' : group.passiveGroupEnabled ? 'on' : 'off',
     passiveIntervalSeconds: group.passiveIntervalSeconds !== undefined ? String(group.passiveIntervalSeconds) : '',
     passiveMessageCount: group.passiveMessageCount !== undefined ? String(group.passiveMessageCount) : '',
@@ -127,6 +130,8 @@ export function fromGroupDrafts(rows: readonly ChatGroupDraft[]): ChatGroupOverr
       out.name = row.name.trim()
     if (row.directEnabled !== 'inherit')
       out.directEnabled = row.directEnabled === 'on'
+    if (row.publicGroupChatEnabled !== 'inherit')
+      out.publicGroupChatEnabled = row.publicGroupChatEnabled === 'on'
     if (row.passiveGroupEnabled !== 'inherit')
       out.passiveGroupEnabled = row.passiveGroupEnabled === 'on'
     if (row.passiveIntervalSeconds.trim() !== '')
@@ -382,6 +387,7 @@ export function ChatGroupOverrides({
         name: '',
         enabled: true,
         directEnabled: 'inherit',
+        publicGroupChatEnabled: 'inherit',
         passiveGroupEnabled: 'inherit',
         passiveIntervalSeconds: '',
         passiveMessageCount: '',
@@ -509,6 +515,16 @@ export function ChatGroupOverrides({
                           options={triOptions}
                           disabled={disabled}
                           onChange={directEnabled => updateRow(row.key, { directEnabled })}
+                        />
+                      </div>
+                      <div className="flex flex-col gap-1">
+                        <span className="text-[11px] leading-4 text-(--dsw-alias-label-secondary)">{t('channelChatGroupPublicGroupChat')}</span>
+                        <InlineChoiceMenu
+                          label={t('channelChatGroupPublicGroupChat')}
+                          value={row.publicGroupChatEnabled}
+                          options={triOptions}
+                          disabled={disabled}
+                          onChange={publicGroupChatEnabled => updateRow(row.key, { publicGroupChatEnabled })}
                         />
                       </div>
                       <div className="flex flex-col gap-1">

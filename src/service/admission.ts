@@ -1,14 +1,30 @@
 import type { Selectable } from 'kysely'
 import type { DB } from '@/database/types'
 import type { TriggerStrength } from '@/types/admission'
+import type { ChatActorRole, ChatScope } from '@/types/chat'
 import { latestTrigger, triggerStrengthOf } from '@/channel/_shared/admission'
-import { isApprovalAllowed, isChatChannelId, normalizeChatConfig } from '@/channel/chat'
+import {
+  checkUserAccess,
+  extractChatScopeAndId,
+  isChatChannelId,
+  isPrivateChatChannel,
+  normalizeChatConfig,
+} from '@/channel/chat'
 import { db } from '@/database'
 import { chat } from '@/service/chat'
 import { courier } from '@/service/courier'
 import { setting } from '@/service/setting'
 
 const CLOSED_TICKET_STATUS = new Set(['done', 'completed', 'cancelled'])
+
+export interface ChatTriggerAuthority {
+  role: ChatActorRole
+  canDispatch: boolean
+  scope: ChatScope
+  chatId: string
+  senderId: string
+  account?: string
+}
 
 async function admin(actorName: string | null): Promise<boolean> {
   const name = (actorName ?? '').toLowerCase()
@@ -21,19 +37,56 @@ async function ownAccount(trigger: Selectable<DB['trigger']>): Promise<boolean> 
   return name !== '' && (await db.channelAccount.findByChannel(trigger.channelId)).some(account => account.role === 'bot' && account.name.toLowerCase() === name)
 }
 
+export async function resolveChatTriggerAuthority(
+  trigger: Selectable<DB['trigger']>,
+  thread?: Selectable<DB['thread']>,
+): Promise<ChatTriggerAuthority | null> {
+  if (!isChatChannelId(trigger.channelId))
+    return null
+  const resolvedThread = thread ?? await db.thread.findById(trigger.threadId)
+  const [meta, config, settings] = await Promise.all([
+    courier.state<{ senderId?: string, chatId?: string, scope?: ChatScope }>(trigger.channelId, 'trigger_meta', trigger.id),
+    chat.loadConfig(trigger.channelId).catch(() => normalizeChatConfig(null)),
+    setting.load().catch(() => ({ administrators: [] as string[] })),
+  ])
+  const extracted = resolvedThread
+    ? extractChatScopeAndId(trigger.channelId, resolvedThread.refId)
+    : extractChatScopeAndId(trigger.channelId, trigger.threadId)
+  const scope = meta?.scope ?? extracted.scope
+  const chatId = meta?.chatId ?? extracted.chatId
+  const senderId = meta?.senderId || trigger.actorName || ''
+  if (isPrivateChatChannel(trigger.channelId)) {
+    return {
+      role: 'admin',
+      canDispatch: true,
+      scope: 'direct',
+      chatId,
+      senderId,
+    }
+  }
+  const decision = checkUserAccess(config, senderId, settings.administrators)
+  return {
+    role: decision.isAdmin ? 'admin' : 'member',
+    canDispatch: decision.isAdmin,
+    scope,
+    chatId,
+    senderId,
+    ...(decision.account ? { account: decision.account } : {}),
+  }
+}
+
 /** 按触发自身的点名事实和话题订阅判强度；订阅状态每次现查，票可能在建票之后才挂上。 */
 export async function triggerStrength(trigger: Selectable<DB['trigger']>): Promise<TriggerStrength> {
   const thread = await db.thread.findById(trigger.threadId)
   if (isChatChannelId(trigger.channelId)) {
-    const [meta, config, followers, self] = await Promise.all([
-      courier.state<{ senderId?: string }>(trigger.channelId, 'trigger_meta', trigger.id),
-      chat.loadConfig(trigger.channelId).catch(() => normalizeChatConfig(null)),
+    const [authority, followers, self] = await Promise.all([
+      resolveChatTriggerAuthority(trigger, thread ?? undefined),
       db.ticketThread.listFollowers(trigger.threadId),
       ownAccount(trigger),
     ])
     const subscribed = trigger.ref !== 'passive_batch'
       && followers.some(row => !CLOSED_TICKET_STATUS.has(row.status))
-    const chatAdmin = isApprovalAllowed(config, meta?.senderId || trigger.actorName || '')
+    const chatAdmin = authority?.canDispatch ?? false
     return triggerStrengthOf({
       self,
       kind: trigger.kind,

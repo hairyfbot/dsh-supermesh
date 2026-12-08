@@ -8,7 +8,7 @@ import type {
 } from '@/channel/_shared/types'
 import type { ArchivedChatMessage } from '@/channel/chat/archive'
 import type { BufferedChatMessage, PassiveGroupBufferState } from '@/channel/chat/buffer'
-import type { ChatAccessDecision, ResolvedChatGroupPolicy } from '@/channel/chat/config'
+import type { ChatAccessDecision, ChatInboundAccessDecision, ResolvedChatGroupPolicy } from '@/channel/chat/config'
 import type {
   ChatChannelDeps,
   ChatChannelInstance,
@@ -29,7 +29,7 @@ import type {
   ChatReadMode,
   ChatReadOptions,
 } from '@/channel/chat/types'
-import type { ChatObserverRunRecord, ChatObserverTriggerReason, ChatObserverUrgency, ChatScope } from '@/types/chat'
+import type { ChatActorRole, ChatObserverRunRecord, ChatObserverTriggerReason, ChatObserverUrgency, ChatScope } from '@/types/chat'
 import { randomUUID } from 'node:crypto'
 import { ChannelError } from '@/channel/_shared/error'
 import { now } from '@/channel/_shared/primitives'
@@ -67,6 +67,7 @@ import {
 } from '@/channel/chat/buffer'
 import {
   checkUserAccess,
+  evaluateChatAccess,
   extractChatScopeAndId,
   isGroupListened,
   resolveGroupPolicy,
@@ -99,6 +100,7 @@ interface ChatTriggerMeta {
   chatId: string
   scope: ChatScope
   senderId?: string
+  senderRole?: ChatActorRole
   batchMessageIds?: string[]
   batchMessages?: BufferedChatMessage[]
   observerDecision?: ChatObserverDecision
@@ -415,6 +417,7 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
     quotedIds: readonly string[],
     effectiveMentioned: boolean,
     config: Awaited<ReturnType<ChatChannelDeps['loadConfig']>> | undefined,
+    canDispatch: boolean,
   ): Promise<ChatInboundOutcome | null> {
     const parsed = parseApprovalTextReply(message.text)
 
@@ -443,7 +446,7 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
           }
         }
       }
-      else {
+      else if (canDispatch) {
         const ask = await db.inbox.findById(quotedRef.askId)
         if (ask && ask.status === 'pending' && ask.kind === 'ask' && ask.type === 'user') {
           const answerText = parsed?.isExplicitAnswerCommand ? parsed.answerText : message.text.trim()
@@ -479,14 +482,16 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
         }
       }
 
-      const ask = await db.inbox.findById(parsed.askId)
-      if (ask && ask.status === 'pending' && ask.kind === 'ask' && ask.type === 'user') {
-        const askThread = ask.threadId ? await db.thread.findById(ask.threadId) : undefined
-        const askTrigger = ask.triggerId ? await db.trigger.findById(ask.triggerId) : undefined
-        if ((askThread?.channelId === driver.id || askTrigger?.channelId === driver.id) && parsed.answerText) {
-          await db.inbox.answerByUser(ask.id, parsed.answerText, now())
-          await wakeAnswerMailboxes()
-          return { action: 'answered', askId: ask.id, threadId: ask.threadId ?? threadId }
+      if (canDispatch) {
+        const ask = await db.inbox.findById(parsed.askId)
+        if (ask && ask.status === 'pending' && ask.kind === 'ask' && ask.type === 'user') {
+          const askThread = ask.threadId ? await db.thread.findById(ask.threadId) : undefined
+          const askTrigger = ask.triggerId ? await db.trigger.findById(ask.triggerId) : undefined
+          if ((askThread?.channelId === driver.id || askTrigger?.channelId === driver.id) && parsed.answerText) {
+            await db.inbox.answerByUser(ask.id, parsed.answerText, now())
+            await wakeAnswerMailboxes()
+            return { action: 'answered', askId: ask.id, threadId: ask.threadId ?? threadId }
+          }
         }
       }
     }
@@ -518,7 +523,7 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
             }
           }
         }
-        else if (parsed?.isExplicitAnswerCommand || message.scope === 'direct') {
+        else if (canDispatch && (parsed?.isExplicitAnswerCommand || message.scope === 'direct')) {
           const answerText = parsed?.isExplicitAnswerCommand ? parsed.answerText : message.text.trim()
           if (answerText) {
             await db.inbox.answerByUser(onlyAsk.id, answerText, now())
@@ -1491,8 +1496,13 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
       }
     }
     const config = isPrivateOnly ? undefined : await deps.loadConfig()
+    const administrators = isPrivateOnly
+      ? []
+      : (await setting.load().catch(() => ({ administrators: [] as string[] }))).administrators
     if (action.senderId && action.chatId) {
-      const access: ChatAccessDecision = config ? checkUserAccess(config, action.senderId) : { allowed: true, denied: false }
+      const access: ChatAccessDecision = config
+        ? checkUserAccess(config, action.senderId, administrators)
+        : { allowed: true, denied: false, isAdmin: true }
       const extracted = action.threadId ? extractChatScopeAndId(driver.id, action.threadId) : undefined
       await recordChatKnownMember(driver.id, {
         senderId: action.senderId,
@@ -1555,7 +1565,17 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
 
     const resolvedRef = defaultThreadRef(message)
     const threadId = `${driver.id}:${resolvedRef.refId}`
-    const access: ChatAccessDecision = isPrivateOnly ? { allowed: true, denied: false } : checkUserAccess(config, message.senderId)
+    const administrators = isPrivateOnly
+      ? []
+      : (await setting.load().catch(() => ({ administrators: [] as string[] }))).administrators
+    const access: ChatInboundAccessDecision = isPrivateOnly
+      ? { allowed: true, denied: false, role: 'admin', canDispatch: true }
+      : evaluateChatAccess(config, {
+          userId: message.senderId,
+          scope: message.scope,
+          chatId: message.chatId,
+          administrators,
+        })
     const actorLabel = access.account || message.senderName || message.senderId
     const seenAt = normalizeIsoTimestamp(message.createdAt)
 
@@ -1578,7 +1598,7 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
       return { action: 'dropped', reason, threadId }
     }
 
-    const answered = await tryResolveAnswerOrApproval(message, threadId, quotedIds, effectiveMentioned, isPrivateOnly ? undefined : config)
+    const answered = await tryResolveAnswerOrApproval(message, threadId, quotedIds, effectiveMentioned, isPrivateOnly ? undefined : config, access.canDispatch)
     if (answered) {
       if (message.text.trim()) {
         const answeredAt = normalizeIsoTimestamp(message.createdAt)
@@ -1712,6 +1732,7 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
         chatId: message.chatId,
         scope: message.scope,
         senderId: message.senderId,
+        senderRole: access.role,
       }
       await courier.record(driver.id, 'trigger_meta', triggerId, meta)
       await dispatchTriggerToInbox(thread, triggerId, fullText, createdAt, effectiveMentioned, false, message.chatId)

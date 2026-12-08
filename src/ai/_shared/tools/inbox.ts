@@ -1,4 +1,5 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { markThread } from '@/ai/_shared/tools/channel.utils'
 import { inbox } from '@/service/inbox'
 
 export const inbox_list = defineTool({
@@ -14,7 +15,7 @@ export const inbox_list = defineTool({
 
 export const read_mailbox = defineTool({
   name: 'read_mailbox',
-  description: '读取当前角色未处理邮件，以及可用项目的 id、仓库地址、归一化仓库名和本地路径。可传 ids 一次读取指定多条邮件。投递失败的对外回复也会出现在这里，可用 inbox_kill 放弃。渠道邮件带 trigger 事实（actor / human / mentioned / strength）和 thread 事实（triage / project / repository）：thread.project 是服务端按仓库匹配好的归属，为空表示没有启用项目对应这个仓库。strength=inferred 只是候选，只能分诊记录，不能建票；strength=self 是你自己开的 issue，可以直接建票。读取标为已读，处理完用 inbox_kill，ask 必须用 answer。',
+  description: '读取当前角色未处理邮件，以及可用项目的 id、仓库地址、归一化仓库名和本地路径。可传 ids 一次读取指定多条邮件。投递失败的对外回复也会出现在这里，可用 inbox_kill 放弃。渠道邮件带 trigger 事实（actor / human / mentioned / strength / 聊天渠道的 senderRole 与 canDispatch）、thread 事实（triage / project / repository）以及聊天渠道的近期上下文与人设（chatContext）：聊天邮件读完后可直接 reply_channel 接话，无需为普通聊天再多调一次 read_channel。strength=inferred 只是候选，只能分诊记录，不能建票；strength=self 是你自己开的 issue，可以直接建票。读取标为已读，处理完用 inbox_kill，ask 必须用 answer。',
   parameters: {
     ids: {
       type: 'array',
@@ -23,7 +24,17 @@ export const read_mailbox = defineTool({
     },
   },
   output: { schema: { type: 'string', description: '完整角色邮箱，或所选邮件。' }, render: (_args, value) => [{ type: 'text', text: value }] },
-  execute: async (args, exec) => JSON.stringify(await inbox.read(exec.agent?.session.id ?? '', args.ids)),
+  execute: async (args, exec) => {
+    const mailbox = await inbox.read(exec.agent?.session.id ?? '', args.ids)
+    const chatThreadIds = new Set(
+      mailbox.messages
+        .filter(message => message.thread?.kind === 'chat' && message.threadId)
+        .map(message => message.threadId!),
+    )
+    for (const threadId of chatThreadIds)
+      await markThread(exec, threadId)
+    return JSON.stringify(mailbox)
+  },
 })
 
 export const inbox_kill = defineTool({

@@ -60,8 +60,12 @@ export const create_ticket = defineTool({
         : (args.threadIds[0] ? await db.thread.findById(args.threadIds[0]) : undefined)
 
       if (thread?.kind === 'chat' && isChatChannelId(thread.channelId)) {
-        const directOrSelf = Boolean(trigger?.mentioned) || admission.strength === 'self'
-        if (!directOrSelf) {
+        if (Boolean(trigger?.mentioned) && admission.strength !== 'self') {
+          if (admission.strength !== 'explicit') {
+            throw new Error(`触发 ${admission.triggerId} 的发送者不是管理员，没有建单与派活权限：只能正常聊天或礼貌婉拒，不得建票，也不要发起建单审批卡片。如需干活，请提示由管理员亲自 @ 发起。`)
+          }
+        }
+        else if (admission.strength !== 'self') {
           const policy = await resolveEffectiveTicketPolicy(thread.channelId, thread.id, id => chat.loadConfig(id))
           if (policy === 'require_approval') {
             const granted = await hasTicketApprovalGrant(thread.channelId, {
