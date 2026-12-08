@@ -1,6 +1,6 @@
 import type { ChatManualObserveResponse } from '@/service/chat.types'
 import { defineHandler, getRouterParam, HTTPError } from 'h3'
-import { isChatChannelId } from '@/channel/chat'
+import { isChatChannelId, isPrivateChatChannel } from '@/channel/chat'
 import { chat } from '@/service/chat'
 
 export default defineHandler(async (event): Promise<ChatManualObserveResponse> => {
@@ -13,7 +13,7 @@ export default defineHandler(async (event): Promise<ChatManualObserveResponse> =
   catch {
     chatId = rawChatId.trim()
   }
-  if (!isChatChannelId(channelId))
+  if (!isChatChannelId(channelId) || isPrivateChatChannel(channelId))
     throw new HTTPError({ status: 400, message: 'channel_unsupported' })
   if (!chatId)
     throw new HTTPError({ status: 400, message: 'invalid_chat_id' })

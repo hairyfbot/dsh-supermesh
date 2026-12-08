@@ -6,7 +6,7 @@ import type {
   ChatObserverCriteria,
 } from '@/types/chat'
 
-export type ChannelKind = 'github' | 'gitlab' | 'feishu' | 'qq'
+export type ChannelKind = 'github' | 'gitlab' | 'feishu' | 'qq' | 'wechat'
 
 export interface ChannelConnection {
   readonly host: string | null

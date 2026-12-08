@@ -29,7 +29,7 @@ Parts of the design follow the domain model of the official [Superagent prototyp
 | Authorization model | Policy / Eval / Gate / Decision / Mandate | The bot account is the authorization identity; rulings are not persisted |
 | Message delivery | Four cooperating tables | A single `Inbox` |
 | Human intervention | Standalone Attention | Derived from a pending `ask`, without overriding the ticket state |
-| Channels | GitHub, Feishu | GitHub, GitLab; Feishu, QQ and WeChat still to come |
+| Channels | GitHub, Feishu | GitHub, GitLab, Feishu, QQ, WeChat (ClawBot) |
 
 See [the data model](prisma/README.md#相对官方删掉的概念) for the reasoning behind these trade-offs.
 

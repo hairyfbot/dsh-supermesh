@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { ChatMessageFilterStatus } from '@/client/pages/chat/model'
+import type { ChatChannelId } from '@/types/chat'
 import { StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
@@ -26,7 +27,7 @@ function RoomDetailPane({
   chatId,
   onBack,
 }: {
-  channelId: 'feishu' | 'qq'
+  channelId: ChatChannelId
   chatId: string
   onBack: () => void
 }): ReactNode {

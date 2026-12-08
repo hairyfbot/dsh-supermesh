@@ -8,7 +8,7 @@ import { TicketThread } from '@/database/models/ticket-thread'
 const CLOSED_STATUS: readonly TicketStatus[] = ['done', 'completed', 'cancelled']
 const IN_PROGRESS_STATUS: readonly TicketStatus[] = ['running', 'queued', 'review']
 const COMPLETED_STATUS: readonly TicketStatus[] = ['done', 'completed']
-const CHANNEL_FALLBACK: Record<string, string> = { github: 'GitHub', gitlab: 'GitLab', feishu: '飞书', qq: 'QQ' }
+const CHANNEL_FALLBACK: Record<string, string> = { github: 'GitHub', gitlab: 'GitLab', feishu: '飞书', qq: 'QQ', wechat: '微信' }
 const closedName = (threadId: string): string => `thread_closed:${threadId}`
 let creation: Promise<unknown> = Promise.resolve()
 

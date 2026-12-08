@@ -5,7 +5,7 @@ import { keys } from '@/client/config/query-keys'
 import { useTranslation } from '@/client/hooks/use-translation'
 import { Card } from '@/client/pages/channel/components/card'
 
-const fallbackKinds = ['github', 'gitlab', 'feishu', 'qq'] as const
+const fallbackKinds = ['github', 'gitlab', 'feishu', 'qq', 'wechat'] as const
 
 export function Channel(): ReactNode {
   const { t } = useTranslation()

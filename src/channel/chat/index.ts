@@ -112,8 +112,10 @@ export {
   getChatDriver,
   hasDriverCapability,
   isChatChannelId,
+  isPrivateChatChannel,
   listChatChannelIds,
   listChatDrivers,
+  listCollaborativeChatChannelIds,
   listDriverCapabilities,
   registerChatDriver,
 } from '@/channel/chat/registry'
