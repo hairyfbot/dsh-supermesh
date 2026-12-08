@@ -1911,11 +1911,14 @@ export function createChatChannel(driver: ChatDriver, deps: ChatChannelDeps): Ch
           return { ok: false, reason: 'retry_pending' }
 
         for (const previous of await db.inbox.listOutgoing()) {
-          if (previous.id === row.id || previous.seq >= row.seq || previous.ticketId !== row.ticketId || previous.status === 'done')
+          // 只有真正在途的行才挡路：stalled 的行已经永久失败并通知过编排，再让它挡着会把这个会话的回复永久堵死。
+          if (previous.id === row.id || previous.seq >= row.seq || previous.ticketId !== row.ticketId || previous.status !== 'pending' || previous.deliveryError !== 'publishing')
             continue
           const priorThread = previous.threadId ?? (previous.triggerId ? (await db.trigger.findById(previous.triggerId))?.threadId : undefined)
-          if (priorThread === thread.id && !(await courier.state<ChatDeliveryReceipt>(driver.id, thread.refId, `receipt:${previous.id}`)))
+          if (priorThread === thread.id && !(await courier.state<ChatDeliveryReceipt>(driver.id, thread.refId, `receipt:${previous.id}`))) {
+            await courier.blocked(row, 'earlier_delivery_pending')
             return { ok: false, reason: 'earlier_delivery_pending' }
+          }
         }
 
         if (row.status === 'stalled' || row.deliveryError === 'publishing') {
