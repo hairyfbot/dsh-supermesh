@@ -11,6 +11,7 @@ export interface ChannelAuthentication {
   userCode?: string
   qrCodeDataUrl?: string
   qrUrl?: string
+  qrStatus?: 'wait' | 'scanned'
   error?: string
   account?: { login: string }
 }

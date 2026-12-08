@@ -18,11 +18,22 @@ export function listChatDrivers(): ChatDriver[] {
 export function listChatChannelIds(): ChatChannelId[] {
   if (drivers.size > 0)
     return [...drivers.keys()]
-  return ['feishu', 'qq']
+  return ['feishu', 'qq', 'wechat']
 }
 
 export function isChatChannelId(value: string): value is ChatChannelId {
-  return drivers.has(value as ChatChannelId) || value === 'feishu' || value === 'qq'
+  return drivers.has(value as ChatChannelId) || value === 'feishu' || value === 'qq' || value === 'wechat'
+}
+
+export function isPrivateChatChannel(id: ChatChannelId): boolean {
+  const driver = drivers.get(id)
+  if (driver)
+    return hasDriverCapability(driver.capabilities, 'private_only')
+  return id === 'wechat'
+}
+
+export function listCollaborativeChatChannelIds(): ChatChannelId[] {
+  return listChatChannelIds().filter(id => !isPrivateChatChannel(id))
 }
 
 export function hasDriverCapability(

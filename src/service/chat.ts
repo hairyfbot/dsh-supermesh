@@ -51,11 +51,12 @@ import {
   extractChatScopeAndId,
   isChatChannelId,
   isGroupListened,
+  isPrivateChatChannel,
   listArchivedChatIds,
   listBufferedChats,
-  listChatChannelIds,
   listChatDrivers,
   listChatRoomMetas,
+  listCollaborativeChatChannelIds,
   listRecentObserverRuns,
   mapDismissedIndices,
   mergeObserverCriteria,
@@ -72,6 +73,7 @@ import {
 } from '@/channel/chat'
 import { feishuDriver } from '@/channel/feishu'
 import { qqDriver, startQqQrBind } from '@/channel/qq'
+import { startWechatQrBind, wechatDriver } from '@/channel/wechat'
 import { db } from '@/database'
 import { server } from '@/server'
 import { channel } from '@/service/channel'
@@ -101,6 +103,7 @@ function ensureBooted(): void {
     return
   registerChatDriver(feishuDriver)
   registerChatDriver(qqDriver)
+  registerChatDriver(wechatDriver)
   for (const driver of listChatDrivers()) {
     if (!instances.has(driver.id))
       instances.set(driver.id, buildChannelInstance(driver))
@@ -113,6 +116,12 @@ function credentialKeys(id: ChatChannelId) {
     return {
       appId: credentialRef('SUPERMESH_FEISHU_APP_ID'),
       appSecret: credentialRef('SUPERMESH_FEISHU_APP_SECRET'),
+    }
+  }
+  if (id === 'wechat') {
+    return {
+      appId: credentialRef('SUPERMESH_WECHAT_ACCOUNT_ID'),
+      appSecret: credentialRef('SUPERMESH_WECHAT_BOT_TOKEN'),
     }
   }
   return {
@@ -498,7 +507,7 @@ async function buildChannelOverviewAndRooms(
 
   const overview: ChatChannelOverview = {
     channelId: id,
-    name: row?.name ?? driver?.name ?? (id === 'feishu' ? '飞书' : 'QQ'),
+    name: row?.name ?? driver?.name ?? (id === 'feishu' ? '飞书' : id === 'qq' ? 'QQ' : '微信'),
     enabled: channelEnabled,
     connectionStatus,
     observerEnabled: config.observer.enabled,
@@ -898,10 +907,13 @@ export const chat = defineService({
       chatId: normalized.chatId,
     })
 
+    if (resolved.channelId && isPrivateChatChannel(resolved.channelId))
+      throw new TypeError('channel_unsupported')
+
     const runLimit = Math.max(1, Math.min(50, Math.trunc(normalized.runLimit ?? 10)))
     const includeRuns = normalized.includeRuns !== false
     const nowMs = Date.now()
-    const ids: readonly ChatChannelId[] = resolved.channelId ? [resolved.channelId] : listChatChannelIds()
+    const ids: readonly ChatChannelId[] = resolved.channelId ? [resolved.channelId] : listCollaborativeChatChannelIds()
     const channels = await Promise.all(ids.map(id => buildChannelObserverSummary(id, {
       targetChatId: resolved.chatId,
       includeRuns,
@@ -975,7 +987,7 @@ export const chat = defineService({
       chatId: input.chatId,
       scope: input.scope,
     })
-    if (!resolved.channelId)
+    if (!resolved.channelId || isPrivateChatChannel(resolved.channelId))
       throw new TypeError('channel_unsupported')
 
     const targetChannelId = resolved.channelId
@@ -1129,11 +1141,11 @@ export const chat = defineService({
 
   async listRooms(query?: ChatRoomListQuery): Promise<ChatRoomListResult> {
     ensureBooted()
-    if (query?.channelId !== undefined && !isChatChannelId(query.channelId))
+    if (query?.channelId !== undefined && (!isChatChannelId(query.channelId) || isPrivateChatChannel(query.channelId)))
       throw new TypeError('channel_unsupported')
 
     const nowMs = Date.now()
-    const channelIds: readonly ChatChannelId[] = query?.channelId ? [query.channelId] : listChatChannelIds()
+    const channelIds: readonly ChatChannelId[] = query?.channelId ? [query.channelId] : listCollaborativeChatChannelIds()
     const perChannel = await Promise.all(channelIds.map(id => buildChannelOverviewAndRooms(id, nowMs)))
     const channels = perChannel.map(item => item.overview)
     let rooms = perChannel.flatMap(item => item.rooms)
@@ -1373,7 +1385,7 @@ export const chat = defineService({
     signal?: AbortSignal,
   ): Promise<ChatManualObserveResponse> {
     ensureBooted()
-    if (!isChatChannelId(channelId))
+    if (!isChatChannelId(channelId) || isPrivateChatChannel(channelId))
       throw new TypeError('channel_unsupported')
     const instance = instances.get(channelId)
     if (!instance)
@@ -1567,12 +1579,14 @@ export const chat = defineService({
       await restoreCredentialPair(id, { previousAppId: prevId?.value, previousAppSecret: prevSecret?.value }).catch(() => undefined)
       throw new Error('channel_credentials_delete_failed')
     }
+    if (id === 'wechat')
+      await wechatDriver.stateStore.clearSessionData().catch(() => undefined)
     return (await channel.list()).find(item => item.kind === id)!
   },
 
   async startAuth(id: ChatChannelId): Promise<ChannelAuthentication> {
     ensureBooted()
-    if (id !== 'qq')
+    if (id !== 'qq' && id !== 'wechat')
       throw new TypeError('channel_unsupported')
 
     const existing = activeAuthByChannel.get(id)
@@ -1586,7 +1600,7 @@ export const chat = defineService({
         id: randomUUID(),
         channelId: id,
         status: 'pending',
-        output: 'Generating QQ Bot QR code...',
+        output: id === 'wechat' ? '正在生成微信扫码登录二维码…' : 'Generating QQ Bot QR code...',
       },
       controller: new AbortController(),
     }
@@ -1608,88 +1622,190 @@ export const chat = defineService({
       settleFirstEvent?.()
     }
 
-    session.stopQr = startQqQrBind(
-      {
-        onQr: ({ qrUrl, qrCodeDataUrl }) => {
-          if (session.controller.signal.aborted || session.view.status !== 'pending')
-            return
-          session.view = {
-            ...session.view,
-            qrUrl,
-            qrCodeDataUrl,
-            output: 'Scan the QR code with mobile QQ to bind the bot.',
-          }
-          settleFirstEvent?.()
-        },
-        onSuccess: (creds) => {
-          if (session.controller.signal.aborted)
-            return
-          void (async () => {
-            try {
-              const appId = creds.appId.trim()
-              const appSecret = creds.appSecret.trim()
-              await storeCredentialPair('qq', appId, appSecret)
-              const instance = instances.get('qq')!
-              const profile = await instance.driver.probe({ appId, appSecret }, AbortSignal.timeout(15_000)).catch(() => ({
-                botId: appId,
-                botName: 'QQ Bot',
-                botAvatar: null,
-              }))
-              await db.channel.saveConfiguration(
-                'qq',
-                'QQ',
-                null,
-                true,
-                { commitName: '', commitEmail: '', providerId: profile.botId },
-                { name: profile.botName, avatar: profile.botAvatar ?? null, providerId: profile.botId },
-              )
-              await instance.reconcile().catch(() => undefined)
-              session.view = {
-                ...session.view,
-                status: 'succeeded',
-                output: 'QQ Bot bound and connected.',
-                account: { login: profile.botName },
+    if (id === 'wechat') {
+      session.stopQr = startWechatQrBind(
+        {
+          onQr: ({ qrUrl, qrCodeDataUrl }) => {
+            if (session.controller.signal.aborted || session.view.status !== 'pending')
+              return
+            session.view = {
+              ...session.view,
+              qrUrl,
+              qrCodeDataUrl,
+              qrStatus: 'wait',
+              output: '请使用微信扫描二维码登录。',
+            }
+            settleFirstEvent?.()
+          },
+          onScanned: () => {
+            if (session.controller.signal.aborted || session.view.status !== 'pending')
+              return
+            session.view = {
+              ...session.view,
+              qrStatus: 'scanned',
+              output: '已扫码，请在手机微信中确认登录。',
+            }
+            settleFirstEvent?.()
+          },
+          onExpired: () => {
+            if (session.controller.signal.aborted || session.view.status !== 'pending')
+              return
+            session.view = {
+              ...session.view,
+              qrStatus: 'wait',
+              output: '二维码已过期，正在刷新二维码…',
+            }
+          },
+          onSuccess: (creds) => {
+            if (session.controller.signal.aborted)
+              return
+            void (async () => {
+              try {
+                const accountId = creds.accountId.trim()
+                const token = creds.token.trim()
+                const host = normalizeOptionalHost('wechat', creds.baseUrl, null)
+                await storeCredentialPair('wechat', accountId, token)
+                await wechatDriver.stateStore.resetForRelogin().catch(() => undefined)
+                const instance = instances.get('wechat')!
+                const profile = await instance.driver.probe(
+                  { appId: accountId, appSecret: token, ...(host ? { domain: host } : {}) },
+                  AbortSignal.timeout(15_000),
+                ).catch(() => ({
+                  botId: accountId,
+                  botName: '微信 ClawBot',
+                  botAvatar: null,
+                }))
+                await db.channel.saveConfiguration(
+                  'wechat',
+                  '微信',
+                  host,
+                  true,
+                  { commitName: '', commitEmail: '', providerId: profile.botId },
+                  { name: profile.botName, avatar: profile.botAvatar ?? null, providerId: profile.botId },
+                )
+                await instance.reconcile().catch(() => undefined)
+                session.view = {
+                  ...session.view,
+                  status: 'succeeded',
+                  output: '微信已登录并连接。',
+                  account: { login: profile.botName },
+                }
               }
-            }
-            catch (error) {
-              const message = error instanceof Error ? error.message : 'qr_save_failed'
-              session.view = {
-                ...session.view,
-                status: 'failed',
-                error: message,
-                output: `QQ Bot binding failed: ${message}`,
+              catch (error) {
+                const message = error instanceof Error ? error.message : 'qr_save_failed'
+                session.view = {
+                  ...session.view,
+                  status: 'failed',
+                  error: message,
+                  output: `微信登录保存失败：${message}`,
+                }
               }
+              finally {
+                finishSession()
+              }
+            })()
+          },
+          onFailure: (error) => {
+            if (session.controller.signal.aborted || session.view.status !== 'pending')
+              return
+            session.view = {
+              ...session.view,
+              status: 'failed',
+              error: error.message || 'qr_bind_failed',
+              output: error.message === 'qr_expired'
+                ? '二维码多次过期，请重新生成二维码。'
+                : (error.message || '微信扫码登录失败。'),
             }
-            finally {
-              finishSession()
+            finishSession()
+          },
+        },
+        { signal: session.controller.signal },
+      )
+    }
+    else {
+      session.stopQr = startQqQrBind(
+        {
+          onQr: ({ qrUrl, qrCodeDataUrl }) => {
+            if (session.controller.signal.aborted || session.view.status !== 'pending')
+              return
+            session.view = {
+              ...session.view,
+              qrUrl,
+              qrCodeDataUrl,
+              output: 'Scan the QR code with mobile QQ to bind the bot.',
             }
-          })()
+            settleFirstEvent?.()
+          },
+          onSuccess: (creds) => {
+            if (session.controller.signal.aborted)
+              return
+            void (async () => {
+              try {
+                const appId = creds.appId.trim()
+                const appSecret = creds.appSecret.trim()
+                await storeCredentialPair('qq', appId, appSecret)
+                const instance = instances.get('qq')!
+                const profile = await instance.driver.probe({ appId, appSecret }, AbortSignal.timeout(15_000)).catch(() => ({
+                  botId: appId,
+                  botName: 'QQ Bot',
+                  botAvatar: null,
+                }))
+                await db.channel.saveConfiguration(
+                  'qq',
+                  'QQ',
+                  null,
+                  true,
+                  { commitName: '', commitEmail: '', providerId: profile.botId },
+                  { name: profile.botName, avatar: profile.botAvatar ?? null, providerId: profile.botId },
+                )
+                await instance.reconcile().catch(() => undefined)
+                session.view = {
+                  ...session.view,
+                  status: 'succeeded',
+                  output: 'QQ Bot bound and connected.',
+                  account: { login: profile.botName },
+                }
+              }
+              catch (error) {
+                const message = error instanceof Error ? error.message : 'qr_save_failed'
+                session.view = {
+                  ...session.view,
+                  status: 'failed',
+                  error: message,
+                  output: `QQ Bot binding failed: ${message}`,
+                }
+              }
+              finally {
+                finishSession()
+              }
+            })()
+          },
+          onExpired: () => {
+            if (session.controller.signal.aborted || session.view.status !== 'pending')
+              return
+            session.view = {
+              ...session.view,
+              status: 'failed',
+              error: 'qr_expired',
+              output: 'QR code expired. Please generate a new QR code.',
+            }
+            finishSession()
+          },
+          onFailure: (error) => {
+            if (session.controller.signal.aborted || session.view.status !== 'pending')
+              return
+            session.view = {
+              ...session.view,
+              status: 'failed',
+              error: error.message || 'qr_bind_failed',
+              output: error.message || 'QR code binding failed.',
+            }
+            finishSession()
+          },
         },
-        onExpired: () => {
-          if (session.controller.signal.aborted || session.view.status !== 'pending')
-            return
-          session.view = {
-            ...session.view,
-            status: 'failed',
-            error: 'qr_expired',
-            output: 'QR code expired. Please generate a new QR code.',
-          }
-          finishSession()
-        },
-        onFailure: (error) => {
-          if (session.controller.signal.aborted || session.view.status !== 'pending')
-            return
-          session.view = {
-            ...session.view,
-            status: 'failed',
-            error: error.message || 'qr_bind_failed',
-            output: error.message || 'QR code binding failed.',
-          }
-          finishSession()
-        },
-      },
-      session.controller.signal,
-    )
+        session.controller.signal,
+      )
+    }
 
     await Promise.race([
       firstEventReady,

@@ -29,7 +29,7 @@
 | 授权模型 | Policy / Eval / Gate / Decision / Mandate | 机器人账号即授权身份，判定不入库 |
 | 消息投递 | 四张表协作 | 一张 `Inbox` |
 | 需人工介入 | 独立 Attention | pending `ask` 派生，不覆盖任务状态 |
-| 渠道 | GitHub、飞书 | GitHub、GitLab，飞书、QQ、微信待接入 |
+| 渠道 | GitHub、飞书 | GitHub、GitLab、飞书、QQ、微信（ClawBot） |
 
 取舍理由见[数据模型](prisma/README.md#相对官方删掉的概念)，实际代理层级流程见[跨代理流程](docs/flow.md)。
 
