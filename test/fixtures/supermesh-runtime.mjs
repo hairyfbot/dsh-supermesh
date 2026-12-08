@@ -95,7 +95,7 @@ async function start() {
     ['dsh-fs-local', {}],
     ['dsh-attachment-local', { dshHome: process.env.DSH_HOME }],
     ['dsh-credentials-local', { dshHome: process.env.DSH_HOME, watch: false }],
-    ['dsh-client-connection', {}],
+    ['dsh-client-connection', caseName === 'trustedHostOrigin' ? { trustedHosts: ['assistant.example.com'] } : {}],
     ['dsh-commands', {}],
     ['dsh-client-file-upload', {}],
     ['dsh-agent-preset-registry', { default: 'standard' }],
@@ -124,7 +124,7 @@ async function start() {
       await ctx.plugin(AgentPreset, { id, plugins: [] })
     await loader.await()
     const unregister = roles.map(id => session.register(id))
-    const release = server(ctx, { origin: 'http://127.0.0.1', owner: () => true })
+    const release = server(ctx, { admit: event => ctx.connection.admit({ headers: event.req.headers }) })
     const stopSession = session.start()
     const stopInbox = inbox.start()
     const stopWorktree = worktree.start()
@@ -1456,6 +1456,64 @@ const cases = {
     assert.match(mail.message, new RegExp(ticketId))
     const history = await session.history(supervisor.sessionId)
     assert.equal(history.events.some(event => event.type === 'user/message' && event.data.content.some(part => part.type === 'text' && part.text.includes('两个仓库互相等'))), false, 'the opening payload must not be pasted into the supervisor conversation')
+  },
+  async trustedHostOrigin() {
+    const { H3 } = await import('h3')
+    const { authorize } = await import('@/server/index.ts')
+    const url = new URL(runtime.ctx.connection.authenticatedUrl('http://127.0.0.1/'))
+    const mintCookie = (host) => {
+      let value = ''
+      runtime.ctx.connection.authorizeIndex(
+        {
+          method: 'GET',
+          url: `${url.pathname}${url.search}`,
+          headers: { host },
+        },
+        {
+          writeHead(_status, headers) {
+            const setCookie = headers?.['set-cookie'] ?? headers?.['Set-Cookie']
+            if (typeof setCookie === 'string')
+              value = setCookie.split(';')[0]
+          },
+          end() {},
+        },
+      )
+      assert.ok(value.length > 0, `real browser-token exchange must mint a signed session cookie for ${host}`)
+      return value
+    }
+    const loopbackCookie = mintCookie('127.0.0.1')
+    const trustedCookie = mintCookie('assistant.example.com')
+
+    const app = new H3()
+    app.use((event) => {
+      event.context.__host_instance = {
+        context: runtime.ctx,
+        options: { admit: event => runtime.ctx.connection.admit({ headers: event.req.headers }) },
+      }
+    })
+    app.use(authorize)
+    app.get('/api/supermesh/ping', () => ({ ok: true }))
+
+    const call = headers => app.fetch(new Request('http://127.0.0.1/api/supermesh/ping', { headers }))
+
+    const loopback = await call({ host: '127.0.0.1', origin: 'http://127.0.0.1', cookie: loopbackCookie })
+    assert.equal(loopback.status, 200)
+    assert.equal(loopback.headers.get('cache-control'), 'no-store')
+
+    const trusted = await call({ host: 'assistant.example.com', origin: 'https://assistant.example.com', cookie: trustedCookie })
+    assert.equal(trusted.status, 200)
+
+    const unauthenticated = await call({ host: 'assistant.example.com', origin: 'https://assistant.example.com' })
+    assert.equal(unauthenticated.status, 401)
+    assert.equal((await unauthenticated.json()).message, 'owner_required')
+
+    const untrustedHost = await call({ host: 'evil.example.com', origin: 'https://evil.example.com', cookie: trustedCookie })
+    assert.equal(untrustedHost.status, 403)
+    assert.equal((await untrustedHost.json()).message, 'origin_denied')
+
+    const crossOrigin = await call({ host: 'assistant.example.com', origin: 'https://evil.example.com', cookie: trustedCookie })
+    assert.equal(crossOrigin.status, 403)
+    assert.equal((await crossOrigin.json()).message, 'origin_denied')
   },
 }
 
