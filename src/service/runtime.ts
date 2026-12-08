@@ -18,6 +18,8 @@ import { defineService } from '@/utils/service'
 
 let starting: Promise<() => Promise<void>> | null = null
 let dispose: (() => Promise<void>) | null = null
+/** 上一轮刷盘里每条失败回复的原因：只用来去重日志，行不再出现时清掉。 */
+const chatFlushFailures = new Map<string, string>()
 
 export const runtime = defineService({
   start(): Promise<() => Promise<void>> {
@@ -153,7 +155,26 @@ async function activate(): Promise<() => Promise<void>> {
     })))
     unregister.push(scheduler.use({ id: 'supermesh:chat:flush', cron: '*/5 * * * * *' }, () => track(async () => {
       await chat.tickPassiveAll()
-      await chat.flushAll(controller.signal)
+      const flushed = await chat.flushAll(controller.signal)
+      // 5 秒一轮的刷盘不能无声空转：同一行同一原因只记一次，转成别的失败或恢复送达时再记。
+      const seen = new Set<string>()
+      for (const outcome of flushed) {
+        const key = `${outcome.channelId}:${outcome.id}`
+        seen.add(key)
+        if (outcome.ok) {
+          chatFlushFailures.delete(key)
+          continue
+        }
+        const reason = outcome.reason ?? 'channel_operation_failed'
+        if (chatFlushFailures.get(key) === reason)
+          continue
+        chatFlushFailures.set(key, reason)
+        console.warn(`[supermesh:chat:flush] ${key} -> ${reason}`)
+      }
+      for (const key of chatFlushFailures.keys()) {
+        if (!seen.has(key))
+          chatFlushFailures.delete(key)
+      }
     })))
     dispose = close
     return close

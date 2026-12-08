@@ -1108,6 +1108,62 @@ const cases = {
     assert.match(notice.message, /收到，正在把设置页的保存按钮改名/, 'the notice must carry the reply that was lost')
     assert.match(notice.message, /forbidden/, 'the notice must carry the failure reason')
   },
+  /**
+   * 同话题更早的 stalled 回复不能永久堵死后面的回复；被真正在途的行挡住时要记失败并通知编排。
+   * 旧行为把 stalled 行也当成阻塞，后面的回复永远停在 pending、连失败都不记。
+   */
+  async replyQueueGuard() {
+    const { setting } = await import('@/service/setting.ts')
+    const { courier } = await import('@/service/courier.ts')
+    await setting.save({ deliveryMaxAttempts: 1 })
+    const p = await project('reply-queue-project')
+    await db.insertInto('channel').values({ id: 'github', name: 'GitHub', enabled: 1, host: null, createdAt: now }).onConflict(oc => oc.column('id').doNothing()).execute()
+    const threadId = 'github:reply-queue:1'
+    await db.thread.record({ id: threadId, channelId: 'github', refId: 'reply-queue:1', kind: 'issue', title: 'Reply queue', url: 'https://github.com/example/reply-queue/issues/1', createdAt: now, updatedAt: now, projectId: p.id, triage: 'claimed', triagedAt: now })
+    const triggerId = `${threadId}:comment:1`
+    await db.trigger.ingest({ id: triggerId, channelId: 'github', threadId, kind: 'comment', actorName: 'hairyf', human: 1, mentioned: 1, text: 'ping', url: 'https://github.com/example/reply-queue/issues/1#issuecomment-1', at: now, ref: null })
+    const reply = (id, message) => db.inbox.enqueue({ id, type: 'user', origin: 'project', kind: 'notice', projectId: p.id, threadId, triggerId, message })
+    const posted = []
+    const port = {
+      channel: 'github',
+      detail: false,
+      skipReasons: [],
+      parse: async url => ({ url }),
+      projectFor: async () => p,
+      probe: async () => ({ providerId: '1', login: 'hairyfbot', repositoryId: '1' }),
+      scope: () => 'example/reply-queue',
+      comments: async () => [],
+      post: async (target, body) => {
+        posted.push(body)
+        return { id: posted.length, user: { id: '1' }, body, html_url: `https://github.com/example/reply-queue/issues/1#issuecomment-${posted.length}` }
+      },
+      authorId: row => row.user.id,
+      body: row => row.body,
+      commentUrl: row => row.html_url,
+      askPrompt: row => row.message,
+    }
+
+    const stalled = await reply('reply:queue:stalled', '历史回复：结果未知')
+    await db.inbox.markStalled(stalled.id, 'transport_unknown')
+    const later = await reply('reply:queue:later', 'ping，在的。')
+    const delivered = await courier.publish(port, later.id)
+    assert.equal(delivered.ok, true, 'a permanently stalled earlier reply must not block later replies')
+    assert.equal(posted.length, 1)
+    assert.equal((await db.inbox.findById(later.id)).status, 'done')
+
+    const inFlight = await reply('reply:queue:inflight', '在途回复：发送结果未知')
+    await db.inbox.recordDeliveryFailure(inFlight.id, 'publishing', now)
+    const behind = await reply('reply:queue:behind', '排在在途回复后面的回复')
+    const blocked = await courier.publish(port, behind.id)
+    assert.equal(blocked.ok, false)
+    assert.equal(blocked.reason, 'earlier_delivery_pending')
+    assert.equal(posted.length, 1, 'a reply held behind an in-flight one must not be posted out of order')
+    assert.equal((await db.inbox.findById(behind.id)).status, 'stalled', 'a reply held behind an in-flight one must not stay silently pending')
+    const notice = await db.inbox.findById(`supermesh:reply-failed:${behind.id}`)
+    assert.equal(notice?.type, 'project', 'a reply held behind an in-flight one must tell the orchestrator')
+    assert.match(notice.message, /排在在途回复后面的回复/)
+    assert.match(notice.message, /earlier_delivery_pending/)
+  },
   async workerSettlement() {
     const p = await project('settlement-project')
     await db.insertInto('channel').values({ id: 'github', name: 'GitHub', enabled: 0, host: null, createdAt: now }).onConflict(oc => oc.column('id').doNothing()).execute()
