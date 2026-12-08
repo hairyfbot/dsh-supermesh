@@ -29,7 +29,7 @@ export type ChatObserverRunOutcome = 'ignore' | 'notify' | 'suppressed' | 'error
 
 export type ChatObserverTriggerReason = 'count' | 'interval' | 'force_count' | 'force_wait' | 'manual'
 
-export type ChatMessageStatus = 'buffered' | 'dismissed' | 'notified' | 'direct' | 'bot' | 'archived'
+export type ChatMessageStatus = 'buffered' | 'dismissed' | 'notified' | 'direct' | 'followed' | 'bot' | 'archived'
 
 export interface ChatObserverCriteria {
   instructions: string
@@ -133,9 +133,25 @@ export interface ChatGroupOverride {
   observerCriteria?: Partial<ChatObserverCriteria>
 }
 
+export interface ChatUserBinding {
+  account: string
+  userIds: string[]
+}
+
+export interface ChatKnownMember {
+  senderId: string
+  senderName: string
+  scope: ChatScope
+  chatId: string
+  chatTitle?: string
+  lastSeenAt: string
+  lastDroppedReason?: 'user_denied' | 'user_not_allowed'
+}
+
 export interface ChatAccessPolicy {
   allowUsers: string[]
   denyUsers: string[]
+  bindings?: ChatUserBinding[]
 }
 
 export interface ChatChannelConfig extends ChatTriggerPolicy {

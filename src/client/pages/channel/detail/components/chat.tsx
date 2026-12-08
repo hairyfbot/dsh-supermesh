@@ -2,6 +2,7 @@ import type { MenuEntry, SegmentedTab } from '@deepseek-ai/dsh-client-ui-primiti
 import type { ReactNode } from 'react'
 import type { PutApiSupermeshChannelidConfigurationBody } from '@/client/apis/index.type'
 import type { ChatGroupDraft } from '@/client/pages/channel/detail/components/chat-groups'
+import type { ChatUserBindingDraft } from '@/client/pages/channel/detail/components/chat-user-bindings'
 import type {
   ChatChannelConfig,
   ChatChannelId,
@@ -17,6 +18,7 @@ import { useId, useState } from 'react'
 import {
   deleteApiSupermeshChannelIdCredential,
   getApiSupermeshChannel,
+  getApiSupermeshChatMember,
   getApiSupermeshProject,
   putApiSupermeshChannelIdConfiguration,
 } from '@/client/apis'
@@ -40,6 +42,12 @@ import {
   toGroupDrafts,
 } from '@/client/pages/channel/detail/components/chat-groups'
 import { ChatQrBind } from '@/client/pages/channel/detail/components/chat-qr-bind'
+import {
+  areBindingDraftsValid,
+  ChatUserBindings,
+  fromBindingDrafts,
+  toBindingDrafts,
+} from '@/client/pages/channel/detail/components/chat-user-bindings'
 import { ChatUserList } from '@/client/pages/channel/detail/components/chat-user-list'
 import { Environment } from '@/client/pages/channel/detail/components/environment'
 import { DetailHeader } from '@/client/pages/channel/detail/components/header'
@@ -56,6 +64,7 @@ interface ChatConfigFormDraft {
   groupListenMode: ChatGroupListenMode
   allowUsers: string[]
   denyUsers: string[]
+  bindings: ChatUserBindingDraft[]
   observer: ChatObserverConfig
   groups: ChatGroupDraft[]
 }
@@ -76,7 +85,7 @@ function createDefaultObserverDraft(): ChatObserverConfig {
   }
 }
 
-const DEFAULT_CHAT_FORM: Omit<ChatConfigFormDraft, 'groups' | 'observer'> = {
+const DEFAULT_CHAT_FORM: Omit<ChatConfigFormDraft, 'groups' | 'observer' | 'bindings'> = {
   directEnabled: true,
   passiveGroupEnabled: false,
   passiveIntervalSeconds: 300,
@@ -97,6 +106,7 @@ function toFormDraft(config?: ChatChannelConfig): ChatConfigFormDraft {
       ...DEFAULT_CHAT_FORM,
       allowUsers: [],
       denyUsers: [],
+      bindings: [],
       observer: createDefaultObserverDraft(),
       groups: [],
     }
@@ -111,6 +121,7 @@ function toFormDraft(config?: ChatChannelConfig): ChatConfigFormDraft {
     groupListenMode: config.groupListenMode,
     allowUsers: [...config.access.allowUsers],
     denyUsers: [...config.access.denyUsers],
+    bindings: toBindingDrafts(config.access.bindings),
     observer: observer
       ? {
           enabled: observer.enabled,
@@ -140,6 +151,10 @@ function serializeDraftSignature(form: ChatConfigFormDraft): string {
     groupListenMode: form.groupListenMode,
     allowUsers: form.allowUsers.map(item => item.trim()).filter(Boolean),
     denyUsers: form.denyUsers.map(item => item.trim()).filter(Boolean),
+    bindings: form.bindings.map(binding => ({
+      account: binding.account.trim(),
+      userIds: binding.userIds.map(item => item.trim()).filter(Boolean),
+    })),
     observer: {
       enabled: form.observer.enabled,
       quietSeconds: form.observer.quietSeconds,
@@ -194,6 +209,13 @@ export function ChatDetail({ kind }: { kind: ChatChannelId }): ReactNode {
     queryFn: () => getApiSupermeshProject(),
     enabled: hasCredential,
   })
+  const membersQuery = useQuery({
+    queryKey: keys.chatMembers(kind),
+    queryFn: () => getApiSupermeshChatMember({ channel: kind }),
+    enabled: hasCredential,
+    refetchInterval: 8_000,
+  })
+  const knownMembers = membersQuery.data?.members ?? []
   const projectOptions = (projects.data ?? [])
     .filter(project => project.available !== false)
     .map(project => ({ id: project.id, name: project.name }))
@@ -212,7 +234,10 @@ export function ChatDetail({ kind }: { kind: ChatChannelId }): ReactNode {
 
   const saveMutation = useMutation({
     mutationFn: (body: PutApiSupermeshChannelidConfigurationBody) => putApiSupermeshChannelIdConfiguration({ id: kind }, body),
-    onSettled: () => client.invalidateQueries({ queryKey: keys.channel }),
+    onSettled: () => Promise.all([
+      client.invalidateQueries({ queryKey: keys.channel }),
+      client.invalidateQueries({ queryKey: keys.chatMembers(kind) }),
+    ]),
   })
 
   const clearMutation = useMutation({
@@ -249,9 +274,11 @@ export function ChatDetail({ kind }: { kind: ChatChannelId }): ReactNode {
     && instructionsValid
     && observerTopicsValid
   const groupsValid = areGroupDraftsValid(effectiveForm.groups)
+  const bindingsValid = areBindingDraftsValid(effectiveForm.bindings)
+  const effectiveBindings = fromBindingDrafts(effectiveForm.bindings)
   const configDirty = formDraft !== null && serializeDraftSignature(formDraft) !== serializeDraftSignature(baseline)
   const dirty = credentialsDirty || configDirty
-  const formValid = credentialsValid && intervalValid && countValid && observerValid && groupsValid
+  const formValid = credentialsValid && intervalValid && countValid && observerValid && bindingsValid && groupsValid
   const busy = saveMutation.isPending || clearMutation.isPending
 
   const editForm = (patch: Partial<ChatConfigFormDraft>): void => {
@@ -344,6 +371,10 @@ export function ChatDetail({ kind }: { kind: ChatChannelId }): ReactNode {
         setErrorMessage(t('channelChatObserverInvalid'))
         return
       }
+      if (!bindingsValid) {
+        setErrorMessage(t('channelChatBindingInvalid'))
+        return
+      }
       if (!groupsValid) {
         setErrorMessage(t('channelChatGroupInvalid'))
         return
@@ -359,6 +390,7 @@ export function ChatDetail({ kind }: { kind: ChatChannelId }): ReactNode {
         access: {
           allowUsers: effectiveForm.allowUsers.map(item => item.trim()).filter(Boolean),
           denyUsers: effectiveForm.denyUsers.map(item => item.trim()).filter(Boolean),
+          bindings: fromBindingDrafts(effectiveForm.bindings),
         },
         observer: {
           enabled: effectiveForm.observer.enabled,
@@ -457,15 +489,28 @@ export function ChatDetail({ kind }: { kind: ChatChannelId }): ReactNode {
   ]
 
   const lastDrop = channel?.lastDrop
+  const lastDropActor = lastDrop
+    ? (lastDrop.senderId && lastDrop.senderId !== lastDrop.actor ? `${lastDrop.actor} (${lastDrop.senderId})` : lastDrop.actor)
+    : ''
   const lastDropText = lastDrop
     ? lastDrop.reason === 'user_denied'
-      ? t('channelChatLastDropDenied', { actor: lastDrop.actor, time: new Date(lastDrop.at).toLocaleString() })
+      ? t('channelChatLastDropDenied', { actor: lastDropActor, time: new Date(lastDrop.at).toLocaleString() })
       : lastDrop.reason === 'user_not_allowed'
-        ? t('channelChatLastDropNotAllowed', { actor: lastDrop.actor, time: new Date(lastDrop.at).toLocaleString() })
+        ? t('channelChatLastDropNotAllowed', { actor: lastDropActor, time: new Date(lastDrop.at).toLocaleString() })
         : lastDrop.reason === 'not_administrator'
-          ? t('channelLastDropNotAdministrator', { actor: lastDrop.actor, time: new Date(lastDrop.at).toLocaleString() })
-          : t('channelChatLastDropGeneric', { actor: lastDrop.actor, reason: lastDrop.reason, time: new Date(lastDrop.at).toLocaleString() })
+          ? t('channelLastDropNotAdministrator', { actor: lastDropActor, time: new Date(lastDrop.at).toLocaleString() })
+          : t('channelChatLastDropGeneric', { actor: lastDropActor, reason: lastDrop.reason, time: new Date(lastDrop.at).toLocaleString() })
     : null
+  const lastDropBoundAccount = lastDrop?.senderId
+    ? effectiveBindings.find(binding => binding.userIds.some(userId => userId.toLowerCase() === lastDrop.senderId!.toLowerCase()))?.account
+    : undefined
+  const canQuickAllowLastDrop = Boolean(
+    hasCredential
+    && lastDrop?.reason === 'user_not_allowed'
+    && lastDrop.senderId
+    && !effectiveForm.allowUsers.some(item => item.trim().toLowerCase() === lastDrop.senderId!.toLowerCase())
+    && (!lastDropBoundAccount || !effectiveForm.allowUsers.some(item => item.trim().toLowerCase() === lastDropBoundAccount.toLowerCase())),
+  )
 
   const showCredentialForm = !hasCredential || editingCredentials
 
@@ -582,8 +627,19 @@ export function ChatDetail({ kind }: { kind: ChatChannelId }): ReactNode {
       )}
 
       {lastDropText && (
-        <div role="status" className="m-0 rounded-xl border border-(--dsw-alias-state-error-primary) px-4 py-3 text-xs leading-5 text-(--dsw-alias-state-error-primary)">
-          {lastDropText}
+        <div role="status" className="m-0 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-(--dsw-alias-state-error-primary) px-4 py-3 text-xs leading-5 text-(--dsw-alias-state-error-primary)">
+          <span className="min-w-0 break-all">{lastDropText}</span>
+          {canQuickAllowLastDrop && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => editForm({ allowUsers: [...effectiveForm.allowUsers, lastDropBoundAccount ?? lastDrop!.senderId!] })}
+            >
+              {t('channelChatLastDropAddAllow')}
+            </Button>
+          )}
         </div>
       )}
 
@@ -969,6 +1025,15 @@ export function ChatDetail({ kind }: { kind: ChatChannelId }): ReactNode {
                 </div>
 
                 <div className="flex flex-col gap-2 border-t border-(--dsw-alias-border-l3) pt-4">
+                  <ChatUserBindings
+                    rows={effectiveForm.bindings}
+                    members={knownMembers}
+                    disabled={!channel || busy}
+                    onChange={bindings => editForm({ bindings })}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-2 border-t border-(--dsw-alias-border-l3) pt-4">
                   <div>
                     <h4 className="m-0 text-[13px] leading-5 font-medium text-(--dsw-alias-label-primary)">{t('channelChatAllowUsers')}</h4>
                     <p id={`${id}-allow-help`} className="m-0 mt-0.5 text-xs leading-5 text-(--dsw-alias-label-secondary)">{t('channelChatAllowUsersHelp')}</p>
@@ -978,6 +1043,8 @@ export function ChatDetail({ kind }: { kind: ChatChannelId }): ReactNode {
                     value={effectiveForm.allowUsers}
                     disabled={!channel || busy}
                     describedBy={`${id}-allow-help`}
+                    members={knownMembers}
+                    bindings={effectiveBindings}
                     onChange={allowUsers => editForm({ allowUsers })}
                   />
                 </div>
@@ -992,6 +1059,8 @@ export function ChatDetail({ kind }: { kind: ChatChannelId }): ReactNode {
                     value={effectiveForm.denyUsers}
                     disabled={!channel || busy}
                     describedBy={`${id}-deny-help`}
+                    members={knownMembers}
+                    bindings={effectiveBindings}
                     onChange={denyUsers => editForm({ denyUsers })}
                   />
                 </div>
@@ -1020,7 +1089,9 @@ export function ChatDetail({ kind }: { kind: ChatChannelId }): ReactNode {
                             ? 'channelChatThresholdInvalid'
                             : !observerValid
                                 ? 'channelChatObserverInvalid'
-                                : 'channelChatGroupInvalid',
+                                : !bindingsValid
+                                    ? 'channelChatBindingInvalid'
+                                    : 'channelChatGroupInvalid',
                     )}
                   </p>
                 )}

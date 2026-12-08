@@ -1,4 +1,5 @@
 import type {
+  ChatAccessPolicy,
   ChatCapability,
   ChatChannelConfig,
   ChatConnectionStatus,
@@ -22,7 +23,8 @@ export interface ChannelConfiguration {
   token?: string
   appId?: string
   appSecret?: string
-  chatConfig?: Partial<Omit<ChatChannelConfig, 'observer'>> & {
+  chatConfig?: Partial<Omit<ChatChannelConfig, 'observer' | 'access'>> & {
+    access?: Partial<ChatAccessPolicy>
     observer?: Partial<Omit<ChatObserverConfig, 'criteria'>> & {
       criteria?: Partial<ChatObserverCriteria>
     }
@@ -32,6 +34,7 @@ export interface ChannelConfiguration {
 export interface ChannelDrop {
   reason: string
   actor: string
+  senderId?: string
   at: string
 }
 

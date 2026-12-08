@@ -5,9 +5,11 @@ import type {
   ChatObserverEvaluatingState,
 } from '@/channel/chat'
 import type {
+  ChatAccessPolicy,
   ChatChannelConfig,
   ChatChannelId,
   ChatConnectionStatus,
+  ChatKnownMember,
   ChatMessageStatus,
   ChatObserverBudgetSnapshot,
   ChatObserverConfig,
@@ -28,11 +30,21 @@ export interface ChatConfigSavePatch {
   enabled?: boolean
   appId?: string
   appSecret?: string
-  chatConfig?: Partial<Omit<ChatChannelConfig, 'observer'>> & {
+  chatConfig?: Partial<Omit<ChatChannelConfig, 'observer' | 'access'>> & {
+    access?: Partial<ChatAccessPolicy>
     observer?: Partial<Omit<ChatObserverConfig, 'criteria'>> & {
       criteria?: Partial<ChatObserverCriteria>
     }
   }
+}
+
+export interface ChatMemberView extends ChatKnownMember {
+  boundAccount?: string
+}
+
+export interface ChatMemberListResult {
+  channelId: ChatChannelId
+  members: ChatMemberView[]
 }
 
 export interface ChatFlushOutcome extends DeliveryResult {

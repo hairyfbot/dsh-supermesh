@@ -6,12 +6,13 @@ import { ActivityIcon } from '@/client/components/icons'
 import { useTranslation } from '@/client/hooks/use-translation'
 import { formatShortTime, messageStatusMeta } from '@/client/pages/chat/model'
 
-const STATUS_FILTERS: readonly { id: ChatMessageFilterStatus, label: 'chatStatusAll' | 'chatStatusBuffered' | 'chatStatusNotified' | 'chatStatusDismissed' | 'chatStatusDirect' | 'chatStatusBot' }[] = [
+const STATUS_FILTERS: readonly { id: ChatMessageFilterStatus, label: 'chatStatusAll' | 'chatStatusBuffered' | 'chatStatusNotified' | 'chatStatusDismissed' | 'chatStatusDirect' | 'chatStatusFollowed' | 'chatStatusBot' }[] = [
   { id: 'all', label: 'chatStatusAll' },
   { id: 'buffered', label: 'chatStatusBuffered' },
   { id: 'notified', label: 'chatStatusNotified' },
   { id: 'dismissed', label: 'chatStatusDismissed' },
   { id: 'direct', label: 'chatStatusDirect' },
+  { id: 'followed', label: 'chatStatusFollowed' },
   { id: 'bot', label: 'chatStatusBot' },
 ]
 
@@ -116,6 +117,14 @@ export function MessageStream({
                           <span className="truncate text-[13px] leading-5 font-medium text-(--dsw-alias-label-primary)">
                             {msg.senderName}
                           </span>
+                          {!msg.isBot && msg.senderId && msg.senderId !== msg.senderName && (
+                            <span
+                              title={msg.senderId}
+                              className="max-w-36 truncate font-mono text-[11px] leading-4 text-(--dsw-alias-label-tertiary)"
+                            >
+                              {msg.senderId}
+                            </span>
+                          )}
                           <Tag tone={meta.tone}>{t(meta.label)}</Tag>
                           {msg.imagePaths && msg.imagePaths.length > 0 && (
                             <Tag tone="outline">{t('chatMessageImageCount', { count: msg.imagePaths.length })}</Tag>
