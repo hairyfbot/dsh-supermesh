@@ -17,6 +17,7 @@ import {
   renderQrSvgDataUrl,
   ReplyLimiter,
   resolveReplyTarget,
+  sanitizeQqPlainText,
   TTL_C2C_MS,
   TTL_GROUP_MS,
 } from '@/channel/qq'
@@ -471,5 +472,28 @@ describe('qq approval keyboard, markdown/text formatting, interaction parser, go
     expect(svg).toContain('</svg>')
 
     await expect(renderQrSvgDataUrl('   ')).rejects.toThrow('QR URL must not be empty')
+  })
+
+  it('sanitizes accidental Markdown formatting into clean QQ plain text while preserving identifiers', () => {
+    const raw = [
+      '### 结论',
+      '- 先看 **核心问题** 和 `foo_bar_baz`',
+      '- 详情见 [文档链接](https://example.com/docs)',
+      '```ts',
+      'const ok = true',
+      '```',
+      '',
+      '',
+      '正常聊天，保留 __强调词__ 和 snake_case_name！',
+    ].join('\n')
+
+    expect(sanitizeQqPlainText(raw)).toBe([
+      '结论',
+      '先看 核心问题 和 foo_bar_baz',
+      '详情见 文档链接',
+      'const ok = true',
+      '',
+      '正常聊天，保留 强调词 和 snake_case_name！',
+    ].join('\n'))
   })
 })

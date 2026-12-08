@@ -32,6 +32,7 @@ import {
   isTopicListValid,
   MAX_CHAT_INTERVAL_SECONDS,
   MAX_CHAT_MESSAGE_COUNT,
+  MAX_CHAT_PERSONA_LENGTH,
   MAX_OBSERVER_COOLDOWN_SECONDS,
   MAX_OBSERVER_FORCE_MESSAGE_COUNT,
   MAX_OBSERVER_FORCE_WAIT_SECONDS,
@@ -57,6 +58,8 @@ type CredentialMethod = 'qr' | 'manual'
 
 interface ChatConfigFormDraft {
   directEnabled: boolean
+  publicGroupChatEnabled: boolean
+  chatPersona: string
   passiveGroupEnabled: boolean
   passiveIntervalSeconds: number
   passiveMessageCount: number
@@ -87,6 +90,8 @@ function createDefaultObserverDraft(): ChatObserverConfig {
 
 const DEFAULT_CHAT_FORM: Omit<ChatConfigFormDraft, 'groups' | 'observer' | 'bindings'> = {
   directEnabled: true,
+  publicGroupChatEnabled: true,
+  chatPersona: '',
   passiveGroupEnabled: false,
   passiveIntervalSeconds: 300,
   passiveMessageCount: 20,
@@ -114,6 +119,8 @@ function toFormDraft(config?: ChatChannelConfig): ChatConfigFormDraft {
   const observer = config.observer
   return {
     directEnabled: config.directEnabled,
+    publicGroupChatEnabled: config.publicGroupChatEnabled ?? true,
+    chatPersona: config.chatPersona ?? '',
     passiveGroupEnabled: config.passiveGroupEnabled,
     passiveIntervalSeconds: config.passiveIntervalSeconds,
     passiveMessageCount: config.passiveMessageCount,
@@ -144,6 +151,8 @@ function toFormDraft(config?: ChatChannelConfig): ChatConfigFormDraft {
 function serializeDraftSignature(form: ChatConfigFormDraft): string {
   return JSON.stringify({
     directEnabled: form.directEnabled,
+    publicGroupChatEnabled: form.publicGroupChatEnabled,
+    chatPersona: form.chatPersona.trim(),
     passiveGroupEnabled: form.passiveGroupEnabled,
     passiveIntervalSeconds: form.passiveIntervalSeconds,
     passiveMessageCount: form.passiveMessageCount,
@@ -173,6 +182,7 @@ function serializeDraftSignature(form: ChatConfigFormDraft): string {
       name: group.name.trim(),
       enabled: group.enabled,
       directEnabled: group.directEnabled,
+      publicGroupChatEnabled: group.publicGroupChatEnabled,
       passiveGroupEnabled: group.passiveGroupEnabled,
       passiveIntervalSeconds: group.passiveIntervalSeconds.trim(),
       passiveMessageCount: group.passiveMessageCount.trim(),
@@ -258,6 +268,7 @@ export function ChatDetail({ kind }: { kind: ChatChannelId }): ReactNode {
 
   const intervalValid = isWholeNumberInRange(effectiveForm.passiveIntervalSeconds, MAX_CHAT_INTERVAL_SECONDS)
   const countValid = isWholeNumberInRange(effectiveForm.passiveMessageCount, MAX_CHAT_MESSAGE_COUNT)
+  const personaValid = effectiveForm.chatPersona.trim().length <= MAX_CHAT_PERSONA_LENGTH
   const quietValid = isWholeNumberInRange(effectiveForm.observer.quietSeconds, MAX_OBSERVER_QUIET_SECONDS)
   const forceCountValid = isWholeNumberInRange(effectiveForm.observer.forceMessageCount, MAX_OBSERVER_FORCE_MESSAGE_COUNT)
   const forceWaitValid = isWholeNumberInRange(effectiveForm.observer.forceWaitSeconds, MAX_OBSERVER_FORCE_WAIT_SECONDS)
@@ -278,7 +289,7 @@ export function ChatDetail({ kind }: { kind: ChatChannelId }): ReactNode {
   const effectiveBindings = fromBindingDrafts(effectiveForm.bindings)
   const configDirty = formDraft !== null && serializeDraftSignature(formDraft) !== serializeDraftSignature(baseline)
   const dirty = credentialsDirty || configDirty
-  const formValid = credentialsValid && intervalValid && countValid && observerValid && bindingsValid && groupsValid
+  const formValid = credentialsValid && intervalValid && countValid && personaValid && observerValid && bindingsValid && groupsValid
   const busy = saveMutation.isPending || clearMutation.isPending
 
   const editForm = (patch: Partial<ChatConfigFormDraft>): void => {
@@ -367,6 +378,10 @@ export function ChatDetail({ kind }: { kind: ChatChannelId }): ReactNode {
         setErrorMessage(t('channelChatThresholdInvalid'))
         return
       }
+      if (!personaValid) {
+        setErrorMessage(t('channelChatPersonaInvalid'))
+        return
+      }
       if (!observerValid) {
         setErrorMessage(t('channelChatObserverInvalid'))
         return
@@ -379,8 +394,11 @@ export function ChatDetail({ kind }: { kind: ChatChannelId }): ReactNode {
         setErrorMessage(t('channelChatGroupInvalid'))
         return
       }
+      const trimmedPersona = effectiveForm.chatPersona.trim()
       body.chatConfig = {
         directEnabled: effectiveForm.directEnabled,
+        publicGroupChatEnabled: effectiveForm.publicGroupChatEnabled,
+        chatPersona: trimmedPersona,
         passiveGroupEnabled: effectiveForm.passiveGroupEnabled,
         passiveIntervalSeconds: effectiveForm.passiveIntervalSeconds,
         passiveMessageCount: effectiveForm.passiveMessageCount,
@@ -748,6 +766,40 @@ export function ChatDetail({ kind }: { kind: ChatChannelId }): ReactNode {
 
                 <div className="flex items-center justify-between gap-4 border-t border-(--dsw-alias-border-l3) pt-4">
                   <div className="min-w-0">
+                    <h4 className="m-0 text-[13px] leading-5 font-medium text-(--dsw-alias-label-primary)">{t('channelChatPublicGroupChat')}</h4>
+                    <p className="m-0 mt-0.5 text-xs leading-5 text-(--dsw-alias-label-secondary)">{t('channelChatPublicGroupChatHelp')}</p>
+                  </div>
+                  <Switch
+                    checked={effectiveForm.publicGroupChatEnabled}
+                    disabled={!channel || busy}
+                    label={t('channelChatPublicGroupChat')}
+                    onChange={publicGroupChatEnabled => editForm({ publicGroupChatEnabled })}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1.5 border-t border-(--dsw-alias-border-l3) pt-4">
+                  <label htmlFor={`${id}-chat-persona`} className="text-[13px] leading-5 font-medium text-(--dsw-alias-label-primary)">
+                    {t('channelChatPersona')}
+                  </label>
+                  <textarea
+                    id={`${id}-chat-persona`}
+                    rows={3}
+                    maxLength={MAX_CHAT_PERSONA_LENGTH}
+                    disabled={!channel || busy}
+                    aria-invalid={!personaValid}
+                    aria-describedby={`${id}-chat-persona-help`}
+                    placeholder={t('channelChatPersonaPlaceholder')}
+                    value={effectiveForm.chatPersona}
+                    onChange={event => editForm({ chatPersona: event.target.value })}
+                    className="min-h-[68px] w-full resize-y rounded-lg border border-(--dsw-alias-border-l3) bg-(--dsw-alias-bg-layer-1) px-2.5 py-2 font-[inherit] text-xs leading-5 text-(--dsw-alias-label-primary) outline-none transition-colors placeholder:text-(--dsw-alias-label-dimmed) focus:border-(--dsw-alias-state-business-primary) aria-[invalid=true]:border-(--dsw-alias-state-error-primary) disabled:cursor-default disabled:text-(--dsw-alias-label-dimmed)"
+                  />
+                  <p id={`${id}-chat-persona-help`} className="m-0 text-xs leading-5 text-(--dsw-alias-label-secondary)">
+                    {t('channelChatPersonaHelp')}
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between gap-4 border-t border-(--dsw-alias-border-l3) pt-4">
+                  <div className="min-w-0">
                     <h4 className="m-0 text-[13px] leading-5 font-medium text-(--dsw-alias-label-primary)">{t('channelChatPassiveEnabled')}</h4>
                     <p className="m-0 mt-0.5 text-xs leading-5 text-(--dsw-alias-label-secondary)">{t('channelChatPassiveEnabledHelp')}</p>
                   </div>
@@ -1087,11 +1139,13 @@ export function ChatDetail({ kind }: { kind: ChatChannelId }): ReactNode {
                         ? 'channelChatCredentialBothRequired'
                         : !intervalValid || !countValid
                             ? 'channelChatThresholdInvalid'
-                            : !observerValid
-                                ? 'channelChatObserverInvalid'
-                                : !bindingsValid
-                                    ? 'channelChatBindingInvalid'
-                                    : 'channelChatGroupInvalid',
+                            : !personaValid
+                                ? 'channelChatPersonaInvalid'
+                                : !observerValid
+                                    ? 'channelChatObserverInvalid'
+                                    : !bindingsValid
+                                        ? 'channelChatBindingInvalid'
+                                        : 'channelChatGroupInvalid',
                     )}
                   </p>
                 )}

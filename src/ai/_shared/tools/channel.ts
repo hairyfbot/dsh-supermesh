@@ -312,6 +312,9 @@ export const reply_channel = defineTool({
       message: args.text,
     })
 
+    if (thread.kind === 'chat' && isChatChannelId(thread.channelId))
+      void chat.getChannel(thread.channelId)?.publish(row.id).catch(() => undefined)
+
     return JSON.stringify({ id: row.id, status: 'queued' })
   },
 })

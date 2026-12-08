@@ -3,11 +3,14 @@ import type { Selectable } from 'kysely'
 import type { InboxScope } from '@/database/models/inbox'
 import type { DB, ThreadKind, ThreadTriage } from '@/database/types'
 import type { TriggerStrength } from '@/types/admission'
+import type { ChatActorRole, ChatChannelConfig, ChatChannelId, ChatScope } from '@/types/chat'
 import type {} from '@/types/mailbox'
 import { boundContextSummary, createUserMessage } from '@deepseek-ai/dsh-llm'
+import { isChatChannelId, normalizeChatConfig, readChatArchive } from '@/channel/chat'
 import { db } from '@/database'
 import { singlet } from '@/runtime/singlet'
-import { triggerStrength } from '@/service/admission'
+import { resolveChatTriggerAuthority, triggerStrength } from '@/service/admission'
+import { chat } from '@/service/chat'
 import { session } from '@/service/session'
 import { setting } from '@/service/setting'
 import { repositoryOf } from '@/utils/repository'
@@ -16,6 +19,8 @@ import { defineService } from '@/utils/service'
 type Message = Selectable<DB['inbox']>
 const MAX_TRACKED_EXPLICIT_TRIGGERS = 256
 const MAX_HIGHLIGHTED_PASSIVE_PROPOSALS = 3
+const MAX_CHAT_CONTEXT_MESSAGES = 8
+const MAX_CHAT_CONTEXT_TEXT_LENGTH = 300
 const remindedExplicitChatTriggers = new Set<string>()
 let stopped = false
 
@@ -164,12 +169,75 @@ export const inbox = defineService({
     if (!scope)
       return null
     const rows = await db.inbox.listScoped(scope)
-    const triggers = new Map<string, { kind: string, actorName: string | null, human: boolean, mentioned: boolean, strength: TriggerStrength }>()
+    const triggers = new Map<string, {
+      kind: string
+      actorName: string | null
+      human: boolean
+      mentioned: boolean
+      strength: TriggerStrength
+      senderRole?: ChatActorRole
+      canDispatch?: boolean
+      scope?: ChatScope
+    }>()
+    const chatContexts = new Map<string, {
+      channel: ChatChannelId
+      scope: ChatScope
+      chatId: string
+      recentMessages: { senderName: string, isBot: boolean, text: string, createdAt: string }[]
+      persona?: string
+      replyBudgetHint?: string
+    }>()
+    const chatConfigCache = new Map<ChatChannelId, ChatChannelConfig>()
+    const chatArchiveCache = new Map<string, Awaited<ReturnType<typeof readChatArchive>>>()
     const passiveTriggerIds = new Set<string>()
     for (const triggerId of new Set(rows.map(message => message.triggerId).filter(Boolean) as string[])) {
       const trigger = await db.trigger.findById(triggerId)
       if (trigger) {
-        triggers.set(triggerId, { kind: trigger.kind, actorName: trigger.actorName, human: Boolean(trigger.human), mentioned: Boolean(trigger.mentioned), strength: await triggerStrength(trigger) })
+        const strength = await triggerStrength(trigger)
+        if (isChatChannelId(trigger.channelId)) {
+          const authority = await resolveChatTriggerAuthority(trigger)
+          triggers.set(triggerId, {
+            kind: trigger.kind,
+            actorName: trigger.actorName,
+            human: Boolean(trigger.human),
+            mentioned: Boolean(trigger.mentioned),
+            strength,
+            ...(authority ? { senderRole: authority.role, canDispatch: authority.canDispatch, scope: authority.scope } : {}),
+          })
+          if (authority) {
+            let channelConfig = chatConfigCache.get(trigger.channelId)
+            if (!channelConfig) {
+              channelConfig = await chat.loadConfig(trigger.channelId).catch(() => normalizeChatConfig(null))
+              chatConfigCache.set(trigger.channelId, channelConfig)
+            }
+            const archiveKey = `${trigger.channelId}:${authority.chatId}`
+            let archive = chatArchiveCache.get(archiveKey)
+            if (!archive) {
+              archive = await readChatArchive(trigger.channelId, authority.chatId).catch(() => [])
+              chatArchiveCache.set(archiveKey, archive)
+            }
+            const recentMessages = archive
+              .filter(item => item.triggerId !== trigger.id && item.messageId !== trigger.ref && item.text.trim().length > 0)
+              .slice(-MAX_CHAT_CONTEXT_MESSAGES)
+              .map(item => ({
+                senderName: item.senderName || item.senderId || (item.isBot ? 'bot' : 'user'),
+                isBot: Boolean(item.isBot),
+                text: item.text.replace(/\s+/g, ' ').trim().slice(0, MAX_CHAT_CONTEXT_TEXT_LENGTH),
+                createdAt: item.createdAt,
+              }))
+            chatContexts.set(triggerId, {
+              channel: trigger.channelId,
+              scope: authority.scope,
+              chatId: authority.chatId,
+              recentMessages,
+              ...(channelConfig.chatPersona ? { persona: channelConfig.chatPersona } : {}),
+              ...(trigger.channelId === 'qq' ? { replyBudgetHint: 'QQ 官方单条消息 5 分钟内最多回复 4 条，请发纯文本短句，避免刷屏与 Markdown' } : {}),
+            })
+          }
+        }
+        else {
+          triggers.set(triggerId, { kind: trigger.kind, actorName: trigger.actorName, human: Boolean(trigger.human), mentioned: Boolean(trigger.mentioned), strength })
+        }
         if (trigger.ref === 'passive_batch')
           passiveTriggerIds.add(triggerId)
       }
@@ -183,7 +251,12 @@ export const inbox = defineService({
       const owner = thread.projectId ? await db.project.findById(thread.projectId) : undefined
       threads.set(thread.id, { id: thread.id, kind: thread.kind, refId: thread.refId, title: thread.title, url: thread.url, triage: thread.triage, projectId: thread.projectId, repository: thread.channelId === 'github' || thread.channelId === 'gitlab' ? repositoryOf(thread.url) : null, project: owner ? { id: owner.id, name: owner.name, enabled: Boolean(owner.enabled) } : null })
     }
-    const enriched = rows.map(message => ({ ...message, ...(message.triggerId && triggers.has(message.triggerId) ? { trigger: triggers.get(message.triggerId)! } : {}), ...(message.threadId && threads.has(message.threadId) ? { thread: threads.get(message.threadId)! } : {}) }))
+    const enriched = rows.map(message => ({
+      ...message,
+      ...(message.triggerId && triggers.has(message.triggerId) ? { trigger: triggers.get(message.triggerId)! } : {}),
+      ...(message.threadId && threads.has(message.threadId) ? { thread: threads.get(message.threadId)! } : {}),
+      ...(message.triggerId && chatContexts.has(message.triggerId) ? { chatContext: chatContexts.get(message.triggerId)! } : {}),
+    }))
     const messages = scope.type === 'main'
       ? [...enriched].sort((a, b) => mainMessagePriority(a, passiveTriggerIds) - mainMessagePriority(b, passiveTriggerIds) || a.createdAt.localeCompare(b.createdAt) || a.seq - b.seq)
       : enriched

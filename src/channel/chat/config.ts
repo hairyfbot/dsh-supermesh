@@ -1,4 +1,5 @@
 import type {
+  ChatActorRole,
   ChatChannelConfig,
   ChatChannelId,
   ChatGroupListenMode,
@@ -33,6 +34,7 @@ export const DEFAULT_OBSERVER_CONFIG: ChatObserverConfig = {
 
 export const DEFAULT_CHAT_CONFIG: ChatChannelConfig = {
   directEnabled: true,
+  publicGroupChatEnabled: true,
   passiveGroupEnabled: false,
   passiveIntervalSeconds: 300,
   passiveMessageCount: 20,
@@ -62,6 +64,7 @@ const MAX_OBSERVER_FORCE_WAIT_SECONDS = 86_400
 const MAX_OBSERVER_COOLDOWN_SECONDS = 86_400
 const MAX_OBSERVER_HOURLY_BUDGET = 1_000
 const MAX_OBSERVER_INSTRUCTIONS_LENGTH = 2_000
+export const MAX_CHAT_PERSONA_LENGTH = 2_000
 const MAX_OBSERVER_TOPICS = 50
 const MAX_OBSERVER_TOPIC_LENGTH = 100
 const MAX_USER_BINDINGS = 200
@@ -177,6 +180,13 @@ function normalizeInstructions(value: unknown): string {
   return value.trim().slice(0, MAX_OBSERVER_INSTRUCTIONS_LENGTH)
 }
 
+function normalizeChatPersona(value: unknown): string | undefined {
+  if (typeof value !== 'string')
+    return undefined
+  const trimmed = value.trim().slice(0, MAX_CHAT_PERSONA_LENGTH)
+  return trimmed || undefined
+}
+
 function normalizeObserverCriteria(value: unknown): ChatObserverCriteria {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return {
@@ -244,6 +254,8 @@ function normalizeGroups(value: unknown): ChatGroupOverride[] {
       override.enabled = item.enabled
     if (typeof item.directEnabled === 'boolean')
       override.directEnabled = item.directEnabled
+    if (typeof item.publicGroupChatEnabled === 'boolean')
+      override.publicGroupChatEnabled = item.publicGroupChatEnabled
     if (typeof item.passiveGroupEnabled === 'boolean')
       override.passiveGroupEnabled = item.passiveGroupEnabled
     if (typeof item.passiveIntervalSeconds === 'number' && Number.isFinite(item.passiveIntervalSeconds))
@@ -319,8 +331,10 @@ export function normalizeChatConfig(raw: unknown): ChatChannelConfig {
     : {}
 
   const bindings = normalizeUserBindings(accessRaw.bindings)
+  const chatPersona = normalizeChatPersona(src.chatPersona)
   return {
     directEnabled: typeof src.directEnabled === 'boolean' ? src.directEnabled : DEFAULT_CHAT_CONFIG.directEnabled,
+    publicGroupChatEnabled: typeof src.publicGroupChatEnabled === 'boolean' ? src.publicGroupChatEnabled : DEFAULT_CHAT_CONFIG.publicGroupChatEnabled,
     passiveGroupEnabled: typeof src.passiveGroupEnabled === 'boolean' ? src.passiveGroupEnabled : DEFAULT_CHAT_CONFIG.passiveGroupEnabled,
     passiveIntervalSeconds: normalizeNonNegativeInt(src.passiveIntervalSeconds, DEFAULT_CHAT_CONFIG.passiveIntervalSeconds, MAX_PASSIVE_INTERVAL_SECONDS),
     passiveMessageCount: normalizeNonNegativeInt(src.passiveMessageCount, DEFAULT_CHAT_CONFIG.passiveMessageCount, MAX_PASSIVE_MESSAGE_COUNT),
@@ -333,6 +347,7 @@ export function normalizeChatConfig(raw: unknown): ChatChannelConfig {
       ...(bindings.length > 0 ? { bindings } : {}),
     },
     observer: normalizeObserverConfig(src.observer),
+    ...(chatPersona ? { chatPersona } : {}),
     ...(typeof src.updatedAt === 'string' && src.updatedAt ? { updatedAt: src.updatedAt } : {}),
   }
 }
@@ -343,6 +358,7 @@ export function resolveGroupPolicy(config: ChatChannelConfig, chatId: string): R
   const baseObserver = config.observer ?? DEFAULT_OBSERVER_CONFIG
   return {
     directEnabled: override?.directEnabled ?? config.directEnabled,
+    publicGroupChatEnabled: override?.publicGroupChatEnabled ?? config.publicGroupChatEnabled,
     passiveGroupEnabled: override?.passiveGroupEnabled ?? config.passiveGroupEnabled,
     passiveIntervalSeconds: override?.passiveIntervalSeconds ?? config.passiveIntervalSeconds,
     passiveMessageCount: override?.passiveMessageCount ?? config.passiveMessageCount,
@@ -361,6 +377,16 @@ export function resolveGroupPolicy(config: ChatChannelConfig, chatId: string): R
 export interface ChatAccessDecision {
   allowed: boolean
   denied: boolean
+  isAdmin: boolean
+  reason?: 'user_denied' | 'user_not_allowed'
+  account?: string
+}
+
+export interface ChatInboundAccessDecision {
+  allowed: boolean
+  denied: boolean
+  role: ChatActorRole
+  canDispatch: boolean
   reason?: 'user_denied' | 'user_not_allowed'
   account?: string
 }
@@ -376,17 +402,74 @@ export function resolveBoundAccount(config: ChatChannelConfig, userId: string): 
   return undefined
 }
 
-export function checkUserAccess(config: ChatChannelConfig, userId: string): ChatAccessDecision {
+export function checkUserAccess(
+  config: ChatChannelConfig,
+  userId: string,
+  administrators: readonly string[] = [],
+): ChatAccessDecision {
   const normalized = userId.trim().toLowerCase()
   if (!normalized)
-    return { allowed: false, denied: false, reason: 'user_not_allowed' }
+    return { allowed: false, denied: false, isAdmin: false, reason: 'user_not_allowed' }
   const account = resolveBoundAccount(config, userId)
   const candidates = account ? [normalized, account.toLowerCase()] : [normalized]
   if (config.access.denyUsers.some(entry => candidates.includes(entry.trim().toLowerCase())))
-    return { allowed: false, denied: true, reason: 'user_denied', ...(account ? { account } : {}) }
-  if (config.access.allowUsers.length > 0 && !config.access.allowUsers.some(entry => candidates.includes(entry.trim().toLowerCase())))
-    return { allowed: false, denied: false, reason: 'user_not_allowed', ...(account ? { account } : {}) }
-  return { allowed: true, denied: false, ...(account ? { account } : {}) }
+    return { allowed: false, denied: true, isAdmin: false, reason: 'user_denied', ...(account ? { account } : {}) }
+  const inAllowList = config.access.allowUsers.some(entry => candidates.includes(entry.trim().toLowerCase()))
+  const inGlobalAdmins = administrators.some(entry => candidates.includes(entry.trim().toLowerCase()))
+  if (!inAllowList && !inGlobalAdmins)
+    return { allowed: false, denied: false, isAdmin: false, reason: 'user_not_allowed', ...(account ? { account } : {}) }
+  return { allowed: true, denied: false, isAdmin: true, ...(account ? { account } : {}) }
+}
+
+export function evaluateChatAccess(
+  config: ChatChannelConfig,
+  input: {
+    userId: string
+    scope: ChatScope
+    chatId?: string
+    administrators?: readonly string[]
+  },
+): ChatInboundAccessDecision {
+  const base = checkUserAccess(config, input.userId, input.administrators)
+  if (base.denied) {
+    return {
+      allowed: false,
+      denied: true,
+      role: 'member',
+      canDispatch: false,
+      reason: 'user_denied',
+      ...(base.account ? { account: base.account } : {}),
+    }
+  }
+  if (base.isAdmin) {
+    return {
+      allowed: true,
+      denied: false,
+      role: 'admin',
+      canDispatch: true,
+      ...(base.account ? { account: base.account } : {}),
+    }
+  }
+  if (input.scope === 'group') {
+    const policy = input.chatId ? resolveGroupPolicy(config, input.chatId) : config
+    if (policy.publicGroupChatEnabled) {
+      return {
+        allowed: true,
+        denied: false,
+        role: 'member',
+        canDispatch: false,
+        ...(base.account ? { account: base.account } : {}),
+      }
+    }
+  }
+  return {
+    allowed: false,
+    denied: false,
+    role: 'member',
+    canDispatch: false,
+    reason: 'user_not_allowed',
+    ...(base.account ? { account: base.account } : {}),
+  }
 }
 
 export function isGroupListened(config: ChatChannelConfig, chatId: string): boolean {
@@ -399,8 +482,12 @@ export function isGroupListened(config: ChatChannelConfig, chatId: string): bool
   return override ? override.enabled !== false : true
 }
 
-export function isApprovalAllowed(config: ChatChannelConfig, userId: string): boolean {
-  return checkUserAccess(config, userId).allowed
+export function isApprovalAllowed(
+  config: ChatChannelConfig,
+  userId: string,
+  administrators: readonly string[] = [],
+): boolean {
+  return checkUserAccess(config, userId, administrators).isAdmin
 }
 
 export function extractChatScopeAndId(channelId: ChatChannelId, threadIdOrRefId: string): { scope: ChatScope, chatId: string } {

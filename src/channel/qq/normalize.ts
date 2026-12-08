@@ -321,3 +321,19 @@ export function normalizeQqMessage(
     ...(rawRecord ? { raw: rawRecord } : {}),
   }
 }
+
+export function sanitizeQqPlainText(raw: string): string {
+  const normalized = raw.replace(/\r\n?/g, '\n')
+  const cleaned = normalized
+    .replace(/^```[^\n`]*\n?/gm, '')
+    .replace(/```/g, '')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/\[([^\]\n]+)\]\(https?:\/\/[^)\s]+\)/g, '$1')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/(^|[\s(（])__([^_\n]+)__(?=$|[\s.,!?，。！？)）])/g, '$1$2')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*+]\s+/gm, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+  return cleaned || normalized.trim()
+}

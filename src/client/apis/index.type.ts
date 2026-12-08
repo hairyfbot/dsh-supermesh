@@ -224,11 +224,13 @@ export type GetApiSupermeshChannelResponse = {
     | undefined
     | {
         groupListenMode: "all" | "allowlist";
-        groups: { chatId: string; name?: undefined | string; enabled?: undefined | false | true; directEnabled?: undefined | false | true; passiveGroupEnabled?: undefined | false | true; passiveIntervalSeconds?: undefined | number; passiveMessageCount?: undefined | number; passiveTicketPolicy?: undefined | "require_approval" | "auto_create"; defaultProjectId?: undefined | string; observerCriteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }[];
+        groups: { chatId: string; name?: undefined | string; enabled?: undefined | false | true; directEnabled?: undefined | false | true; publicGroupChatEnabled?: undefined | false | true; passiveGroupEnabled?: undefined | false | true; passiveIntervalSeconds?: undefined | number; passiveMessageCount?: undefined | number; passiveTicketPolicy?: undefined | "require_approval" | "auto_create"; defaultProjectId?: undefined | string; observerCriteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }[];
         access: { allowUsers: string[]; denyUsers: string[]; bindings?: undefined | { account: string; userIds: string[] }[] };
         observer: { enabled: false | true; quietSeconds: number; forceMessageCount: number; forceWaitSeconds: number; cooldownSeconds: number; hourlyBudget: number; criteria: { instructions: string; focusTopics: string[]; ignoreTopics: string[] } };
+        chatPersona?: undefined | string;
         updatedAt?: undefined | string;
         directEnabled: false | true;
+        publicGroupChatEnabled: false | true;
         passiveGroupEnabled: false | true;
         passiveIntervalSeconds: number;
         passiveMessageCount: number;
@@ -262,11 +264,13 @@ export type PutApiSupermeshChannelidConfigurationResponse = {
       | undefined
       | {
           groupListenMode: "all" | "allowlist";
-          groups: { chatId: string; name?: undefined | string; enabled?: undefined | false | true; directEnabled?: undefined | false | true; passiveGroupEnabled?: undefined | false | true; passiveIntervalSeconds?: undefined | number; passiveMessageCount?: undefined | number; passiveTicketPolicy?: undefined | "require_approval" | "auto_create"; defaultProjectId?: undefined | string; observerCriteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }[];
+          groups: { chatId: string; name?: undefined | string; enabled?: undefined | false | true; directEnabled?: undefined | false | true; publicGroupChatEnabled?: undefined | false | true; passiveGroupEnabled?: undefined | false | true; passiveIntervalSeconds?: undefined | number; passiveMessageCount?: undefined | number; passiveTicketPolicy?: undefined | "require_approval" | "auto_create"; defaultProjectId?: undefined | string; observerCriteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }[];
           access: { allowUsers: string[]; denyUsers: string[]; bindings?: undefined | { account: string; userIds: string[] }[] };
           observer: { enabled: false | true; quietSeconds: number; forceMessageCount: number; forceWaitSeconds: number; cooldownSeconds: number; hourlyBudget: number; criteria: { instructions: string; focusTopics: string[]; ignoreTopics: string[] } };
+          chatPersona?: undefined | string;
           updatedAt?: undefined | string;
           directEnabled: false | true;
+          publicGroupChatEnabled: false | true;
           passiveGroupEnabled: false | true;
           passiveIntervalSeconds: number;
           passiveMessageCount: number;
@@ -301,11 +305,13 @@ export type DeleteApiSupermeshChannelidCredentialResponse = {
       | undefined
       | {
           groupListenMode: "all" | "allowlist";
-          groups: { chatId: string; name?: undefined | string; enabled?: undefined | false | true; directEnabled?: undefined | false | true; passiveGroupEnabled?: undefined | false | true; passiveIntervalSeconds?: undefined | number; passiveMessageCount?: undefined | number; passiveTicketPolicy?: undefined | "require_approval" | "auto_create"; defaultProjectId?: undefined | string; observerCriteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }[];
+          groups: { chatId: string; name?: undefined | string; enabled?: undefined | false | true; directEnabled?: undefined | false | true; publicGroupChatEnabled?: undefined | false | true; passiveGroupEnabled?: undefined | false | true; passiveIntervalSeconds?: undefined | number; passiveMessageCount?: undefined | number; passiveTicketPolicy?: undefined | "require_approval" | "auto_create"; defaultProjectId?: undefined | string; observerCriteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }[];
           access: { allowUsers: string[]; denyUsers: string[]; bindings?: undefined | { account: string; userIds: string[] }[] };
           observer: { enabled: false | true; quietSeconds: number; forceMessageCount: number; forceWaitSeconds: number; cooldownSeconds: number; hourlyBudget: number; criteria: { instructions: string; focusTopics: string[]; ignoreTopics: string[] } };
+          chatPersona?: undefined | string;
           updatedAt?: undefined | string;
           directEnabled: false | true;
+          publicGroupChatEnabled: false | true;
           passiveGroupEnabled: false | true;
           passiveIntervalSeconds: number;
           passiveMessageCount: number;
@@ -704,8 +710,9 @@ export type GetApiSupermeshSessionidMailboxResponse = {
     projects: { id: string; name: string; directory: string; remoteUrl: null | string; repository: null | string }[];
     pendingCount: number;
     messages: {
+      chatContext?: undefined | { channel: "feishu" | "qq" | "wechat"; scope: "group" | "direct"; chatId: string; recentMessages: { senderName: string; isBot: false | true; text: string; createdAt: string }[]; persona?: undefined | string; replyBudgetHint?: undefined | string };
       thread?: undefined | { id: string; kind: "issue" | "pull" | "chat" | "ci"; refId: string; title: string; url: null | string; triage: "pending" | "claimed" | "ignored"; projectId: null | string; repository: null | string; project: null | { id: string; name: string; enabled: false | true } };
-      trigger?: undefined | { kind: string; actorName: null | string; human: false | true; mentioned: false | true; strength: "explicit" | "inferred" | "self" };
+      trigger?: undefined | { kind: string; actorName: null | string; human: false | true; mentioned: false | true; strength: "explicit" | "inferred" | "self"; senderRole?: undefined | "admin" | "member"; canDispatch?: undefined | false | true; scope?: undefined | "group" | "direct" };
       id: string;
       createdAt: string;
       status: "pending" | "done" | "stalled";
@@ -768,10 +775,12 @@ export interface PutApiSupermeshChannelidConfigurationBody {
         passiveIntervalSeconds?: undefined | number;
         passiveMessageCount?: undefined | number;
         directEnabled?: undefined | false | true;
+        publicGroupChatEnabled?: undefined | false | true;
         passiveGroupEnabled?: undefined | false | true;
         passiveTicketPolicy?: undefined | "require_approval" | "auto_create";
+        chatPersona?: undefined | string;
         groupListenMode?: undefined | "all" | "allowlist";
-        groups?: undefined | { chatId: string; name?: undefined | string; enabled?: undefined | false | true; directEnabled?: undefined | false | true; passiveGroupEnabled?: undefined | false | true; passiveIntervalSeconds?: undefined | number; passiveMessageCount?: undefined | number; passiveTicketPolicy?: undefined | "require_approval" | "auto_create"; defaultProjectId?: undefined | string; observerCriteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }[];
+        groups?: undefined | { chatId: string; name?: undefined | string; enabled?: undefined | false | true; directEnabled?: undefined | false | true; publicGroupChatEnabled?: undefined | false | true; passiveGroupEnabled?: undefined | false | true; passiveIntervalSeconds?: undefined | number; passiveMessageCount?: undefined | number; passiveTicketPolicy?: undefined | "require_approval" | "auto_create"; defaultProjectId?: undefined | string; observerCriteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }[];
       } & { access?: undefined | { allowUsers?: undefined | string[]; denyUsers?: undefined | string[]; bindings?: undefined | { account: string; userIds: string[] }[] }; observer?: undefined | ({ enabled?: undefined | false | true; quietSeconds?: undefined | number; forceMessageCount?: undefined | number; forceWaitSeconds?: undefined | number; cooldownSeconds?: undefined | number; hourlyBudget?: undefined | number } & { criteria?: undefined | { instructions?: undefined | string; focusTopics?: undefined | string[]; ignoreTopics?: undefined | string[] } }) });
 }
 export interface PostApiSupermeshChannelidAuthenticationBody {

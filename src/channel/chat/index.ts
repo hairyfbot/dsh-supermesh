@@ -77,9 +77,11 @@ export {
   DEFAULT_CHAT_CONFIG,
   DEFAULT_OBSERVER_CONFIG,
   DEFAULT_OBSERVER_CRITERIA,
+  evaluateChatAccess,
   extractChatScopeAndId,
   isApprovalAllowed,
   isGroupListened,
+  MAX_CHAT_PERSONA_LENGTH,
   mergeObserverCriteria,
   normalizeChatConfig,
   resolveBoundAccount,
@@ -87,6 +89,7 @@ export {
 } from '@/channel/chat/config'
 export type {
   ChatAccessDecision,
+  ChatInboundAccessDecision,
   ResolvedChatGroupPolicy,
 } from '@/channel/chat/config'
 export {
@@ -152,6 +155,7 @@ export type {
 } from '@/channel/chat/types'
 export type {
   ChatAccessPolicy,
+  ChatActorRole,
   ChatApprovalPayload,
   ChatApprovalSummary,
   ChatCapability,

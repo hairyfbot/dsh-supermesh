@@ -15,6 +15,7 @@ export {
   type QqNormalizeContext,
   type QqNormalizeOptions,
   type QqRawAttachmentLike,
+  sanitizeQqPlainText,
   type SyncRefLookup,
 } from './normalize'
 export {

@@ -15,6 +15,8 @@ export type ChatCapability
 
 export type ChatScope = 'group' | 'direct'
 
+export type ChatActorRole = 'admin' | 'member'
+
 export type PassiveTicketPolicy = 'require_approval' | 'auto_create'
 
 export type ChatGroupListenMode = 'all' | 'allowlist'
@@ -114,6 +116,7 @@ export interface ChatDismissedRange {
 
 export interface ChatTriggerPolicy {
   directEnabled: boolean
+  publicGroupChatEnabled: boolean
   passiveGroupEnabled: boolean
   passiveIntervalSeconds: number
   passiveMessageCount: number
@@ -125,6 +128,7 @@ export interface ChatGroupOverride {
   name?: string
   enabled?: boolean
   directEnabled?: boolean
+  publicGroupChatEnabled?: boolean
   passiveGroupEnabled?: boolean
   passiveIntervalSeconds?: number
   passiveMessageCount?: number
@@ -159,6 +163,7 @@ export interface ChatChannelConfig extends ChatTriggerPolicy {
   groups: ChatGroupOverride[]
   access: ChatAccessPolicy
   observer: ChatObserverConfig
+  chatPersona?: string
   updatedAt?: string
 }
 

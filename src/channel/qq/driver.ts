@@ -28,7 +28,7 @@ import {
   formatQqApprovalMarkdown,
   parseQqInteractionAction,
 } from './keyboard'
-import { normalizeQqMessage } from './normalize'
+import { normalizeQqMessage, sanitizeQqPlainText } from './normalize'
 import { MsgIdCache, ReplyLimiter, resolveReplyTarget } from './reply-budget'
 
 const OWN_MESSAGE_ID_LIMIT = 256
@@ -260,13 +260,14 @@ async function sendWithBot(
     }
   }
 
+  const content = sanitizeQqPlainText(request.text)
   const response = await bot.send({
     target,
     msgType: MsgType.TEXT,
-    content: request.text,
+    content,
     ...(extra ? { extra } : {}),
   })
-  recordOutboundMessage(response, appId, request.text)
+  recordOutboundMessage(response, appId, content)
   return { remoteId: response.id }
 }
 

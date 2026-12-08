@@ -18,6 +18,7 @@ import { createServer } from 'node:http'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { orchestrator } from '@/ai/orchestrator'
 import { createChatChannel } from '@/channel/chat/adapter'
 import {
   consumeTicketApprovalGrant,
@@ -46,9 +47,11 @@ import {
 import {
   checkUserAccess,
   DEFAULT_CHAT_CONFIG,
+  evaluateChatAccess,
   extractChatScopeAndId,
   isApprovalAllowed,
   isGroupListened,
+  MAX_CHAT_PERSONA_LENGTH,
   normalizeChatConfig,
   resolveBoundAccount,
   resolveGroupPolicy,
@@ -63,9 +66,10 @@ import {
   registerChatDriver,
 } from '@/channel/chat/registry'
 import { db } from '@/database'
-import { latestTriggerStrength, triggerStrength } from '@/service/admission'
+import { latestTriggerStrength, resolveChatTriggerAuthority, triggerStrength } from '@/service/admission'
 import { chat } from '@/service/chat'
 import { setting } from '@/service/setting'
+import { storage } from '@/storage'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 const suffix = randomUUID().slice(0, 8)
@@ -297,6 +301,7 @@ describe('chat channel config and access policy', () => {
   it('exposes expected defaults and normalizes malformed or out-of-range inputs', () => {
     expect(DEFAULT_CHAT_CONFIG).toEqual({
       directEnabled: true,
+      publicGroupChatEnabled: true,
       passiveGroupEnabled: false,
       passiveIntervalSeconds: 300,
       passiveMessageCount: 20,
@@ -329,6 +334,8 @@ describe('chat channel config and access policy', () => {
 
     const normalized = normalizeChatConfig({
       directEnabled: false,
+      publicGroupChatEnabled: false,
+      chatPersona: `  群聊短句风格  ${'x'.repeat(MAX_CHAT_PERSONA_LENGTH + 50)}`,
       passiveGroupEnabled: true,
       passiveIntervalSeconds: 999_999.9,
       passiveMessageCount: -5,
@@ -336,7 +343,7 @@ describe('chat channel config and access policy', () => {
       groupListenMode: 'allowlist',
       groups: [
         { chatId: '  oc_g1  ', name: ' 研发群 ', passiveIntervalSeconds: 120.8, passiveMessageCount: 5 },
-        { chatId: 'oc_g1', name: '研发群-更新', enabled: true, passiveMessageCount: 2_500, passiveTicketPolicy: 'require_approval' },
+        { chatId: 'oc_g1', name: '研发群-更新', enabled: true, publicGroupChatEnabled: true, passiveMessageCount: 2_500, passiveTicketPolicy: 'require_approval' },
         { chatId: '   ' },
       ],
       access: {
@@ -348,6 +355,8 @@ describe('chat channel config and access policy', () => {
 
     expect(normalized).toEqual({
       directEnabled: false,
+      publicGroupChatEnabled: false,
+      chatPersona: `群聊短句风格  ${'x'.repeat(MAX_CHAT_PERSONA_LENGTH + 50)}`.slice(0, MAX_CHAT_PERSONA_LENGTH),
       passiveGroupEnabled: true,
       passiveIntervalSeconds: 86_400,
       passiveMessageCount: 0,
@@ -358,6 +367,7 @@ describe('chat channel config and access policy', () => {
           chatId: 'oc_g1',
           name: '研发群-更新',
           enabled: true,
+          publicGroupChatEnabled: true,
           passiveMessageCount: 1_000,
           passiveTicketPolicy: 'require_approval',
         },
@@ -374,6 +384,7 @@ describe('chat channel config and access policy', () => {
   it('merges per-group trigger overrides onto channel defaults and checks listen mode', () => {
     const config = normalizeChatConfig({
       directEnabled: true,
+      publicGroupChatEnabled: true,
       passiveGroupEnabled: false,
       passiveIntervalSeconds: 300,
       passiveMessageCount: 20,
@@ -382,6 +393,7 @@ describe('chat channel config and access policy', () => {
       groups: [
         {
           chatId: 'oc_active',
+          publicGroupChatEnabled: false,
           passiveGroupEnabled: true,
           passiveIntervalSeconds: 0,
           passiveMessageCount: 8,
@@ -396,6 +408,7 @@ describe('chat channel config and access policy', () => {
 
     expect(resolveGroupPolicy(config, 'oc_unlisted')).toEqual({
       directEnabled: true,
+      publicGroupChatEnabled: true,
       passiveGroupEnabled: false,
       passiveIntervalSeconds: 300,
       passiveMessageCount: 20,
@@ -405,6 +418,7 @@ describe('chat channel config and access policy', () => {
 
     expect(resolveGroupPolicy(config, ' oc_active ')).toEqual({
       directEnabled: true,
+      publicGroupChatEnabled: false,
       passiveGroupEnabled: true,
       passiveIntervalSeconds: 0,
       passiveMessageCount: 8,
@@ -423,25 +437,62 @@ describe('chat channel config and access policy', () => {
     expect(isGroupListened(allowlistConfig, 'oc_muted')).toBe(false)
   })
 
-  it('enforces denylist > allowlist > default-allow user access and approval gate', () => {
-    const openConfig = normalizeChatConfig({})
-    expect(checkUserAccess(openConfig, 'ou_anyone')).toEqual({ allowed: true, denied: false })
-    expect(checkUserAccess(openConfig, '   ')).toEqual({ allowed: false, denied: false, reason: 'user_not_allowed' })
-    expect(isApprovalAllowed(openConfig, 'ou_anyone')).toBe(true)
+  it('enforces denylist > admin allowlist/global administrators > public group chat separation', () => {
+    const defaultConfig = normalizeChatConfig({})
+    expect(checkUserAccess(defaultConfig, 'ou_anyone')).toEqual({
+      allowed: false,
+      denied: false,
+      isAdmin: false,
+      reason: 'user_not_allowed',
+    })
+    expect(checkUserAccess(defaultConfig, '   ')).toEqual({
+      allowed: false,
+      denied: false,
+      isAdmin: false,
+      reason: 'user_not_allowed',
+    })
+    expect(isApprovalAllowed(defaultConfig, 'ou_anyone')).toBe(false)
+    expect(evaluateChatAccess(defaultConfig, { userId: 'ou_anyone', scope: 'group', chatId: 'grp_1' })).toEqual({
+      allowed: true,
+      denied: false,
+      role: 'member',
+      canDispatch: false,
+    })
+    expect(evaluateChatAccess(defaultConfig, { userId: 'ou_anyone', scope: 'direct', chatId: 'ou_anyone' })).toEqual({
+      allowed: false,
+      denied: false,
+      role: 'member',
+      canDispatch: false,
+      reason: 'user_not_allowed',
+    })
+
+    const closedGroupConfig = normalizeChatConfig({
+      publicGroupChatEnabled: true,
+      groups: [{ chatId: 'grp_admin_only', publicGroupChatEnabled: false }],
+    })
+    expect(evaluateChatAccess(closedGroupConfig, { userId: 'ou_anyone', scope: 'group', chatId: 'grp_admin_only' })).toEqual({
+      allowed: false,
+      denied: false,
+      role: 'member',
+      canDispatch: false,
+      reason: 'user_not_allowed',
+    })
 
     const restricted = normalizeChatConfig({
+      publicGroupChatEnabled: false,
       access: {
         allowUsers: ['ou_Admin', 'ou_Both'],
         denyUsers: ['ou_both', 'ou_Blocked'],
       },
     })
 
-    expect(checkUserAccess(restricted, 'ou_admin')).toEqual({ allowed: true, denied: false })
+    expect(checkUserAccess(restricted, 'ou_admin')).toEqual({ allowed: true, denied: false, isAdmin: true })
     expect(isApprovalAllowed(restricted, 'OU_ADMIN')).toBe(true)
 
     expect(checkUserAccess(restricted, 'ou_Both')).toEqual({
       allowed: false,
       denied: true,
+      isAdmin: false,
       reason: 'user_denied',
     })
     expect(isApprovalAllowed(restricted, 'ou_Both')).toBe(false)
@@ -449,6 +500,7 @@ describe('chat channel config and access policy', () => {
     expect(checkUserAccess(restricted, 'ou_stranger')).toEqual({
       allowed: false,
       denied: false,
+      isAdmin: false,
       reason: 'user_not_allowed',
     })
     expect(isApprovalAllowed(restricted, 'ou_stranger')).toBe(false)
@@ -472,21 +524,46 @@ describe('chat channel config and access policy', () => {
     ])
     expect(resolveBoundAccount(boundConfig, 'openid_grp_b')).toBe('Hairyf')
     expect(resolveBoundAccount(boundConfig, 'unknown')).toBeUndefined()
-    expect(checkUserAccess(boundConfig, 'OPENID_GRP_A')).toEqual({ allowed: true, denied: false, account: 'Hairyf' })
-    expect(checkUserAccess(boundConfig, 'OPENID_GRP_B')).toEqual({ allowed: true, denied: false, account: 'Hairyf' })
-    expect(checkUserAccess(boundConfig, 'OPENID_C2C')).toEqual({ allowed: true, denied: false, account: 'Hairyf' })
+    expect(checkUserAccess(boundConfig, 'OPENID_GRP_A')).toEqual({ allowed: true, denied: false, isAdmin: true, account: 'Hairyf' })
+    expect(checkUserAccess(boundConfig, 'OPENID_GRP_B')).toEqual({ allowed: true, denied: false, isAdmin: true, account: 'Hairyf' })
+    expect(checkUserAccess(boundConfig, 'OPENID_C2C')).toEqual({ allowed: true, denied: false, isAdmin: true, account: 'Hairyf' })
     expect(isApprovalAllowed(boundConfig, 'OPENID_GRP_B')).toBe(true)
     expect(checkUserAccess(boundConfig, 'OPENID_BLOCKED')).toEqual({
       allowed: false,
       denied: true,
+      isAdmin: false,
+      reason: 'user_denied',
+      account: 'BlockedUser',
+    })
+    expect(evaluateChatAccess(boundConfig, { userId: 'OPENID_BLOCKED', scope: 'group', chatId: 'grp_1' })).toEqual({
+      allowed: false,
+      denied: true,
+      role: 'member',
+      canDispatch: false,
       reason: 'user_denied',
       account: 'BlockedUser',
     })
     expect(checkUserAccess(boundConfig, 'OPENID_UNBOUND')).toEqual({
       allowed: false,
       denied: false,
+      isAdmin: false,
       reason: 'user_not_allowed',
     })
+
+    const globalAdminViaBinding = normalizeChatConfig({
+      access: {
+        allowUsers: [],
+        denyUsers: [],
+        bindings: [{ account: 'GlobalAdmin', userIds: ['OPENID_GLOBAL_ADMIN'] }],
+      },
+    })
+    expect(checkUserAccess(globalAdminViaBinding, 'OPENID_GLOBAL_ADMIN', ['globaladmin'])).toEqual({
+      allowed: true,
+      denied: false,
+      isAdmin: true,
+      account: 'GlobalAdmin',
+    })
+    expect(isApprovalAllowed(globalAdminViaBinding, 'OPENID_GLOBAL_ADMIN', ['globaladmin'])).toBe(true)
 
     const denyByAccount = normalizeChatConfig({
       access: {
@@ -498,9 +575,20 @@ describe('chat channel config and access policy', () => {
     expect(checkUserAccess(denyByAccount, 'OPENID_GRP_A')).toEqual({
       allowed: false,
       denied: true,
+      isAdmin: false,
       reason: 'user_denied',
       account: 'Hairyf',
     })
+  })
+
+  it('strips host shell, filesystem, PTC, and jobs plugins from the main orchestrator preset', () => {
+    const pluginIds = orchestrator.preset.plugins.map(plugin => plugin.id)
+    expect(pluginIds).not.toContain('tool-bash')
+    expect(pluginIds).not.toContain('tool-pwsh')
+    expect(pluginIds).not.toContain('tool-fs')
+    expect(pluginIds).not.toContain('tool-fs-search')
+    expect(pluginIds).not.toContain('tool-executor-ptc')
+    expect(pluginIds).not.toContain('tool-jobs')
   })
 
   it('extracts scope/chatId and manages driver registry capabilities', () => {
@@ -921,106 +1009,125 @@ describe('ticket approval text parser, grant lifecycle, and effective policy', (
 })
 
 describe('createChatChannel end-to-end adapter flows with real SQLite', () => {
-  it('routes DM and @bot group messages as explicit triggers to main inbox and deduplicates replays', async () => {
+  it('routes admin DM and @bot group messages as explicit triggers to main inbox and deduplicates replays', async () => {
     const harness = createMemoryDriver('feishu')
-    let config = normalizeChatConfig({})
-    let wakeCalls = 0
-    const channel = createChatChannel(harness.driver, {
-      loadCredentials: async () => ({ appId: 'cli_test', appSecret: 'sec_test' }),
-      loadConfig: async () => config,
-      isEnabled: async () => true,
-      uploadDir: join(tempDir, 'adapter-uploads'),
-      wakeInbox: async () => { wakeCalls += 1 },
+    let config = normalizeChatConfig({
+      access: {
+        allowUsers: ['ou_alice', 'ou_bob'],
+        denyUsers: [],
+      },
     })
+    const prevFeishuConfig = await storage.getItem('chat-config:feishu.json')
+    await storage.setItem('chat-config:feishu.json', config)
+    try {
+      let wakeCalls = 0
+      const channel = createChatChannel(harness.driver, {
+        loadCredentials: async () => ({ appId: 'cli_test', appSecret: 'sec_test' }),
+        loadConfig: async () => config,
+        isEnabled: async () => true,
+        uploadDir: join(tempDir, 'adapter-uploads'),
+        wakeInbox: async () => { wakeCalls += 1 },
+      })
 
-    const dmChatId = `oc_dm_${suffix}`
-    const dmOutcome = await channel.handleInbound({
-      eventId: `evt_dm_${suffix}`,
-      messageId: `om_dm_${suffix}`,
-      scope: 'direct',
-      chatId: dmChatId,
-      senderId: 'ou_alice',
-      senderName: 'Alice',
-      mentionedBot: true,
-      text: '帮我排查一下登录超时',
-      createdAt: baseIso,
-    })
+      const dmChatId = `oc_dm_${suffix}`
+      const dmOutcome = await channel.handleInbound({
+        eventId: `evt_dm_${suffix}`,
+        messageId: `om_dm_${suffix}`,
+        scope: 'direct',
+        chatId: dmChatId,
+        senderId: 'ou_alice',
+        senderName: 'Alice',
+        mentionedBot: true,
+        text: '帮我排查一下登录超时',
+        createdAt: baseIso,
+      })
 
-    expect(dmOutcome).toEqual({
-      action: 'triggered',
-      threadId: `feishu:dm:${dmChatId}`,
-      triggerId: `feishu:dm:${dmChatId}:msg:om_dm_${suffix}`,
-    })
-    const dmTrigger = await db.trigger.findById(dmOutcome.triggerId!)
-    expect(dmTrigger).toMatchObject({ human: 1, mentioned: 1, ref: `om_dm_${suffix}` })
-    expect(await triggerStrength(dmTrigger!)).toBe('explicit')
-    expect(await latestTriggerStrength([dmOutcome.threadId!], dmOutcome.triggerId)).toEqual({
-      strength: 'explicit',
-      triggerId: dmOutcome.triggerId,
-    })
-    expect(await db.inbox.findById(`${dmOutcome.triggerId}:inbox:main`)).toMatchObject({
-      type: 'main',
-      origin: 'channel',
-      kind: 'trigger',
-      threadId: `feishu:dm:${dmChatId}`,
-      message: '帮我排查一下登录超时',
-    })
-    expect(wakeCalls).toBe(1)
+      expect(dmOutcome).toEqual({
+        action: 'triggered',
+        threadId: `feishu:dm:${dmChatId}`,
+        triggerId: `feishu:dm:${dmChatId}:msg:om_dm_${suffix}`,
+      })
+      const dmTrigger = await db.trigger.findById(dmOutcome.triggerId!)
+      expect(dmTrigger).toMatchObject({ human: 1, mentioned: 1, ref: `om_dm_${suffix}` })
+      expect(await triggerStrength(dmTrigger!)).toBe('explicit')
+      expect(await latestTriggerStrength([dmOutcome.threadId!], dmOutcome.triggerId)).toEqual({
+        strength: 'explicit',
+        triggerId: dmOutcome.triggerId,
+      })
+      expect(await db.inbox.findById(`${dmOutcome.triggerId}:inbox:main`)).toMatchObject({
+        type: 'main',
+        origin: 'channel',
+        kind: 'trigger',
+        threadId: `feishu:dm:${dmChatId}`,
+        message: '帮我排查一下登录超时',
+      })
+      expect(wakeCalls).toBe(1)
 
-    const dupOutcome = await channel.handleInbound({
-      eventId: `evt_dm_${suffix}`,
-      messageId: `om_dm_${suffix}`,
-      scope: 'direct',
-      chatId: dmChatId,
-      senderId: 'ou_alice',
-      senderName: 'Alice',
-      mentionedBot: true,
-      text: '帮我排查一下登录超时',
-      createdAt: baseIso,
-    })
-    expect(dupOutcome).toEqual({ action: 'deduped', reason: 'duplicate_event' })
+      const dupOutcome = await channel.handleInbound({
+        eventId: `evt_dm_${suffix}`,
+        messageId: `om_dm_${suffix}`,
+        scope: 'direct',
+        chatId: dmChatId,
+        senderId: 'ou_alice',
+        senderName: 'Alice',
+        mentionedBot: true,
+        text: '帮我排查一下登录超时',
+        createdAt: baseIso,
+      })
+      expect(dupOutcome).toEqual({ action: 'deduped', reason: 'duplicate_event' })
 
-    const grpChatId = `oc_grp_explicit_${suffix}`
-    const grpOutcome = await channel.handleInbound({
-      messageId: `om_grp_${suffix}`,
-      scope: 'group',
-      chatId: grpChatId,
-      chatTitle: '后端研发群',
-      senderId: 'ou_bob',
-      senderName: 'Bob',
-      mentionedBot: true,
-      text: '@bot 看一下构建失败',
-      rootId: `om_root_${suffix}`,
-      createdAt: baseIso,
-    })
-    expect(grpOutcome).toEqual({
-      action: 'triggered',
-      threadId: `feishu:${grpChatId}:om_root_${suffix}`,
-      triggerId: `feishu:${grpChatId}:om_root_${suffix}:msg:om_grp_${suffix}`,
-    })
-    const grpTrigger = await db.trigger.findById(grpOutcome.triggerId!)
-    expect(grpTrigger).toMatchObject({ human: 1, mentioned: 1, ref: `om_grp_${suffix}` })
-    expect(await triggerStrength(grpTrigger!)).toBe('explicit')
+      const grpChatId = `oc_grp_explicit_${suffix}`
+      const grpOutcome = await channel.handleInbound({
+        messageId: `om_grp_${suffix}`,
+        scope: 'group',
+        chatId: grpChatId,
+        chatTitle: '后端研发群',
+        senderId: 'ou_bob',
+        senderName: 'Bob',
+        mentionedBot: true,
+        text: '@bot 看一下构建失败',
+        rootId: `om_root_${suffix}`,
+        createdAt: baseIso,
+      })
+      expect(grpOutcome).toEqual({
+        action: 'triggered',
+        threadId: `feishu:${grpChatId}:om_root_${suffix}`,
+        triggerId: `feishu:${grpChatId}:om_root_${suffix}:msg:om_grp_${suffix}`,
+      })
+      const grpTrigger = await db.trigger.findById(grpOutcome.triggerId!)
+      expect(grpTrigger).toMatchObject({ human: 1, mentioned: 1, ref: `om_grp_${suffix}` })
+      expect(await triggerStrength(grpTrigger!)).toBe('explicit')
 
-    config = normalizeChatConfig({ directEnabled: false })
-    const disabledDirect = await channel.handleInbound({
-      messageId: `om_dm_disabled_${suffix}`,
-      scope: 'direct',
-      chatId: dmChatId,
-      senderId: 'ou_alice',
-      senderName: 'Alice',
-      mentionedBot: true,
-      text: '关闭直接触发后应忽略',
-      createdAt: baseIso,
-    })
-    expect(disabledDirect).toMatchObject({ action: 'ignored', reason: 'direct_disabled' })
+      config = normalizeChatConfig({
+        directEnabled: false,
+        access: { allowUsers: ['ou_alice', 'ou_bob'], denyUsers: [] },
+      })
+      const disabledDirect = await channel.handleInbound({
+        messageId: `om_dm_disabled_${suffix}`,
+        scope: 'direct',
+        chatId: dmChatId,
+        senderId: 'ou_alice',
+        senderName: 'Alice',
+        mentionedBot: true,
+        text: '关闭直接触发后应忽略',
+        createdAt: baseIso,
+      })
+      expect(disabledDirect).toMatchObject({ action: 'ignored', reason: 'direct_disabled' })
+    }
+    finally {
+      if (prevFeishuConfig === null || prevFeishuConfig === undefined)
+        await storage.removeItem('chat-config:feishu.json')
+      else
+        await storage.setItem('chat-config:feishu.json', prevFeishuConfig)
+    }
   })
 
-  it('enforces allowlist and denylist as a hard admission gate before passive buffering, replies once on explicit rejection, and records known members', async () => {
+  it('enforces allowlist and denylist as a hard admission gate before passive buffering when publicGroupChatEnabled is off, replies once on explicit rejection, and records known members', async () => {
     const harness = createMemoryDriver('qq')
     const grpId = `grp_acl_${suffix}`
     const config = normalizeChatConfig({
       directEnabled: true,
+      publicGroupChatEnabled: false,
       passiveGroupEnabled: true,
       passiveIntervalSeconds: 600,
       passiveMessageCount: 5,
@@ -1164,6 +1271,7 @@ describe('createChatChannel end-to-end adapter flows with real SQLite', () => {
 
     const config = normalizeChatConfig({
       directEnabled: true,
+      publicGroupChatEnabled: false,
       passiveGroupEnabled: true,
       passiveIntervalSeconds: 300,
       passiveMessageCount: 2,
@@ -1441,6 +1549,10 @@ describe('createChatChannel end-to-end adapter flows with real SQLite', () => {
     const config = normalizeChatConfig({
       passiveGroupEnabled: true,
       passiveTicketPolicy: 'require_approval',
+      access: {
+        allowUsers: ['ou_dev'],
+        denyUsers: [],
+      },
     })
     let wakeCalls = 0
     const channel = createChatChannel(harness.driver, {
@@ -1683,146 +1795,159 @@ describe('createChatChannel end-to-end adapter flows with real SQLite', () => {
       passiveMessageCount: 2,
       passiveTicketPolicy: 'require_approval',
       observer: { quietSeconds: 0 },
+      access: {
+        allowUsers: ['u_member_1'],
+        denyUsers: [],
+      },
     })
+    const prevQqConfig = await storage.getItem('chat-config:qq.json')
+    await storage.setItem('chat-config:qq.json', config)
+    try {
+      await db.project.create({
+        id: projectId,
+        name: 'Closed Ticket Regression',
+        workspaceId: `ws-closed-${suffix}`,
+        directory: `/isolated/closed-${suffix}`,
+        remoteUrl: `https://github.com/org/closed-${suffix}.git`,
+        enabled: 1,
+        orchestratorSessionId: null,
+        createdAt: baseIso,
+        updatedAt: baseIso,
+      })
+      await db.thread.record({
+        id: threadId,
+        channelId: 'qq',
+        projectId,
+        refId: `group:${grpId}`,
+        kind: 'chat',
+        title: '历史结单群',
+        url: `thread/${threadId}`,
+        createdAt: baseIso,
+        updatedAt: baseIso,
+        triage: 'claimed',
+        triagedAt: baseIso,
+      })
+      await db.ticket.create({
+        id: completedTicketId,
+        projectId,
+        channelId: 'qq',
+        title: '历史已完成工单',
+        description: null,
+        status: 'completed',
+        createdAt: baseIso,
+        updatedAt: baseIso,
+        startedAt: baseIso,
+        endedAt: baseIso,
+        prUrl: null,
+        prState: null,
+        ciState: null,
+        paused: 0,
+        prepareError: null,
+      })
+      await db.ticket.create({
+        id: cancelledTicketId,
+        projectId,
+        channelId: 'qq',
+        title: '历史已取消工单',
+        description: null,
+        status: 'cancelled',
+        createdAt: baseIso,
+        updatedAt: baseIso,
+        startedAt: null,
+        endedAt: baseIso,
+        prUrl: null,
+        prState: null,
+        ciState: null,
+        paused: 0,
+        prepareError: null,
+      })
+      await db.ticketThread.link(completedTicketId, threadId, baseIso)
+      await db.ticketThread.link(cancelledTicketId, threadId, baseIso)
 
-    await db.project.create({
-      id: projectId,
-      name: 'Closed Ticket Regression',
-      workspaceId: `ws-closed-${suffix}`,
-      directory: `/isolated/closed-${suffix}`,
-      remoteUrl: `https://github.com/org/closed-${suffix}.git`,
-      enabled: 1,
-      orchestratorSessionId: null,
-      createdAt: baseIso,
-      updatedAt: baseIso,
-    })
-    await db.thread.record({
-      id: threadId,
-      channelId: 'qq',
-      projectId,
-      refId: `group:${grpId}`,
-      kind: 'chat',
-      title: '历史结单群',
-      url: `thread/${threadId}`,
-      createdAt: baseIso,
-      updatedAt: baseIso,
-      triage: 'claimed',
-      triagedAt: baseIso,
-    })
-    await db.ticket.create({
-      id: completedTicketId,
-      projectId,
-      channelId: 'qq',
-      title: '历史已完成工单',
-      description: null,
-      status: 'completed',
-      createdAt: baseIso,
-      updatedAt: baseIso,
-      startedAt: baseIso,
-      endedAt: baseIso,
-      prUrl: null,
-      prState: null,
-      ciState: null,
-      paused: 0,
-      prepareError: null,
-    })
-    await db.ticket.create({
-      id: cancelledTicketId,
-      projectId,
-      channelId: 'qq',
-      title: '历史已取消工单',
-      description: null,
-      status: 'cancelled',
-      createdAt: baseIso,
-      updatedAt: baseIso,
-      startedAt: null,
-      endedAt: baseIso,
-      prUrl: null,
-      prState: null,
-      ciState: null,
-      paused: 0,
-      prepareError: null,
-    })
-    await db.ticketThread.link(completedTicketId, threadId, baseIso)
-    await db.ticketThread.link(cancelledTicketId, threadId, baseIso)
+      const channel = createChatChannel(harness.driver, {
+        loadCredentials: async () => ({ appId: 'qq_app', appSecret: 'qq_sec' }),
+        loadConfig: async () => config,
+        isEnabled: async () => true,
+        wakeInbox: async () => {},
+      })
 
-    const channel = createChatChannel(harness.driver, {
-      loadCredentials: async () => ({ appId: 'qq_app', appSecret: 'qq_sec' }),
-      loadConfig: async () => config,
-      isEnabled: async () => true,
-      wakeInbox: async () => {},
-    })
+      const nowMs = Date.now()
+      const msg1 = await channel.handleInbound({
+        messageId: `qq_closed_1_${suffix}`,
+        scope: 'group',
+        chatId: grpId,
+        chatTitle: '历史结单群',
+        senderId: 'u_member_1',
+        senderName: 'Member1',
+        mentionedBot: false,
+        text: '新问题：搜索结果为空',
+        createdAt: new Date(nowMs).toISOString(),
+      })
+      expect(msg1).toEqual({ action: 'buffered', threadId })
 
-    const nowMs = Date.now()
-    const msg1 = await channel.handleInbound({
-      messageId: `qq_closed_1_${suffix}`,
-      scope: 'group',
-      chatId: grpId,
-      chatTitle: '历史结单群',
-      senderId: 'u_member_1',
-      senderName: 'Member1',
-      mentionedBot: false,
-      text: '新问题：搜索结果为空',
-      createdAt: new Date(nowMs).toISOString(),
-    })
-    expect(msg1).toEqual({ action: 'buffered', threadId })
+      const msg2 = await channel.handleInbound({
+        messageId: `qq_closed_2_${suffix}`,
+        scope: 'group',
+        chatId: grpId,
+        chatTitle: '历史结单群',
+        senderId: 'u_member_2',
+        senderName: 'Member2',
+        mentionedBot: false,
+        text: '输入任意关键字都返回空列表',
+        createdAt: new Date(nowMs + 2_000).toISOString(),
+      })
+      expect(msg2).toEqual({
+        action: 'triggered',
+        threadId,
+        triggerId: `${threadId}:batch:qq_closed_2_${suffix}`,
+      })
 
-    const msg2 = await channel.handleInbound({
-      messageId: `qq_closed_2_${suffix}`,
-      scope: 'group',
-      chatId: grpId,
-      chatTitle: '历史结单群',
-      senderId: 'u_member_2',
-      senderName: 'Member2',
-      mentionedBot: false,
-      text: '输入任意关键字都返回空列表',
-      createdAt: new Date(nowMs + 2_000).toISOString(),
-    })
-    expect(msg2).toEqual({
-      action: 'triggered',
-      threadId,
-      triggerId: `${threadId}:batch:qq_closed_2_${suffix}`,
-    })
+      expect(await db.inbox.findById(`${msg2.triggerId}:inbox:main`)).toMatchObject({
+        type: 'main',
+        projectId,
+        ticketId: null,
+        threadId,
+      })
+      expect(await db.inbox.findById(`${msg2.triggerId}:inbox:${projectId}`)).toBeUndefined()
+      expect(await db.ticket.findById(completedTicketId)).toMatchObject({ status: 'completed' })
 
-    expect(await db.inbox.findById(`${msg2.triggerId}:inbox:main`)).toMatchObject({
-      type: 'main',
-      projectId,
-      ticketId: null,
-      threadId,
-    })
-    expect(await db.inbox.findById(`${msg2.triggerId}:inbox:${projectId}`)).toBeUndefined()
-    expect(await db.ticket.findById(completedTicketId)).toMatchObject({ status: 'completed' })
+      const batchTrigger = await db.trigger.findById(msg2.triggerId!)
+      expect(await triggerStrength(batchTrigger!)).toBe('inferred')
+      expect(await latestTriggerStrength([threadId], msg2.triggerId)).toEqual({
+        strength: 'inferred',
+        triggerId: msg2.triggerId,
+      })
+      expect(await resolveEffectiveTicketPolicy('qq', threadId, () => config)).toBe('require_approval')
+      expect(await hasTicketApprovalGrant('qq', { triggerId: msg2.triggerId, threadId })).toBe(false)
 
-    const batchTrigger = await db.trigger.findById(msg2.triggerId!)
-    expect(await triggerStrength(batchTrigger!)).toBe('inferred')
-    expect(await latestTriggerStrength([threadId], msg2.triggerId)).toEqual({
-      strength: 'inferred',
-      triggerId: msg2.triggerId,
-    })
-    expect(await resolveEffectiveTicketPolicy('qq', threadId, () => config)).toBe('require_approval')
-    expect(await hasTicketApprovalGrant('qq', { triggerId: msg2.triggerId, threadId })).toBe(false)
-
-    const explicitMention = await channel.handleInbound({
-      messageId: `qq_closed_revive_${suffix}`,
-      scope: 'group',
-      chatId: grpId,
-      senderId: 'u_member_1',
-      senderName: 'Member1',
-      mentionedBot: true,
-      text: '上张工单还有遗留问题，重新看一下',
-      createdAt: new Date(nowMs + 5_000).toISOString(),
-    })
-    expect(explicitMention.action).toBe('triggered')
-    expect(await db.ticket.findById(completedTicketId)).toMatchObject({ status: 'completed' })
-    expect(await db.inbox.findById(`${explicitMention.triggerId}:inbox:main`)).toMatchObject({
-      type: 'main',
-      projectId,
-      ticketId: null,
-      threadId,
-    })
-    expect(await db.inbox.findById(`${explicitMention.triggerId}:inbox:${projectId}`)).toBeUndefined()
-    const mentionTrigger = await db.trigger.findById(explicitMention.triggerId!)
-    expect(await triggerStrength(mentionTrigger!)).toBe('explicit')
+      const explicitMention = await channel.handleInbound({
+        messageId: `qq_closed_revive_${suffix}`,
+        scope: 'group',
+        chatId: grpId,
+        senderId: 'u_member_1',
+        senderName: 'Member1',
+        mentionedBot: true,
+        text: '上张工单还有遗留问题，重新看一下',
+        createdAt: new Date(nowMs + 5_000).toISOString(),
+      })
+      expect(explicitMention.action).toBe('triggered')
+      expect(await db.ticket.findById(completedTicketId)).toMatchObject({ status: 'completed' })
+      expect(await db.inbox.findById(`${explicitMention.triggerId}:inbox:main`)).toMatchObject({
+        type: 'main',
+        projectId,
+        ticketId: null,
+        threadId,
+      })
+      expect(await db.inbox.findById(`${explicitMention.triggerId}:inbox:${projectId}`)).toBeUndefined()
+      const mentionTrigger = await db.trigger.findById(explicitMention.triggerId!)
+      expect(await triggerStrength(mentionTrigger!)).toBe('explicit')
+    }
+    finally {
+      if (prevQqConfig === null || prevQqConfig === undefined)
+        await storage.removeItem('chat-config:qq.json')
+      else
+        await storage.setItem('chat-config:qq.json', prevQqConfig)
+    }
   })
 
   it('classifies non-@bot messages with triggerId as followed rather than direct while keeping @bot and direct-scope messages direct (issue #128)', async () => {
@@ -1962,5 +2087,143 @@ describe('createChatChannel end-to-end adapter flows with real SQLite', () => {
     expect(failed).toMatchObject({ type: 'main', kind: 'notice', status: 'pending' })
     expect(failed!.message).toContain('排在在途回复后面的回复')
     expect(failed!.message).toContain('earlier_delivery_pending')
+  })
+
+  it('allows public group @ chat for non-admins while blocking non-admin DMs, ask answers, approvals, and work dispatch strength', async () => {
+    const harness = createMemoryDriver('qq')
+    const grpId = `grp_public_${suffix}`
+    const config = normalizeChatConfig({
+      directEnabled: true,
+      publicGroupChatEnabled: true,
+      access: {
+        allowUsers: ['u_qq_admin'],
+        denyUsers: ['u_qq_banned'],
+      },
+    })
+    const prevQqConfig = await storage.getItem('chat-config:qq.json')
+    await storage.setItem('chat-config:qq.json', config)
+    try {
+      const channel = createChatChannel(harness.driver, {
+        loadCredentials: async () => ({ appId: 'qq_app', appSecret: 'qq_sec' }),
+        loadConfig: async () => config,
+        isEnabled: async () => true,
+        wakeInbox: async () => {},
+      })
+
+      const memberGroupChat = await channel.handleInbound({
+        messageId: `qq_pub_member_${suffix}`,
+        scope: 'group',
+        chatId: grpId,
+        chatTitle: '吹水群',
+        senderId: 'u_qq_member',
+        senderName: '普通群友',
+        mentionedBot: true,
+        text: '哈哈你在摸鱼吗',
+        createdAt: '2026-12-04T14:00:00.000Z',
+      })
+      expect(memberGroupChat).toEqual({
+        action: 'triggered',
+        threadId: `qq:group:${grpId}`,
+        triggerId: `qq:group:${grpId}:msg:qq_pub_member_${suffix}`,
+      })
+      const memberTrigger = await db.trigger.findById(memberGroupChat.triggerId!)
+      expect(await triggerStrength(memberTrigger!)).toBe('inferred')
+      expect(await resolveChatTriggerAuthority(memberTrigger!)).toMatchObject({
+        role: 'member',
+        canDispatch: false,
+        scope: 'group',
+        chatId: grpId,
+        senderId: 'u_qq_member',
+      })
+
+      const memberDm = await channel.handleInbound({
+        messageId: `qq_pub_member_dm_${suffix}`,
+        scope: 'direct',
+        chatId: 'u_qq_member',
+        senderId: 'u_qq_member',
+        senderName: '普通群友',
+        mentionedBot: true,
+        text: '私聊帮我建个文件',
+        createdAt: '2026-12-04T14:00:05.000Z',
+      })
+      expect(memberDm).toMatchObject({ action: 'dropped', reason: 'user_not_allowed' })
+
+      const bannedGroup = await channel.handleInbound({
+        messageId: `qq_pub_banned_${suffix}`,
+        scope: 'group',
+        chatId: grpId,
+        senderId: 'u_qq_banned',
+        senderName: '黑名单用户',
+        mentionedBot: true,
+        text: '我也想聊两句',
+        createdAt: '2026-12-04T14:00:10.000Z',
+      })
+      expect(bannedGroup).toMatchObject({ action: 'dropped', reason: 'user_denied' })
+
+      const adminGroup = await channel.handleInbound({
+        messageId: `qq_pub_admin_${suffix}`,
+        scope: 'group',
+        chatId: grpId,
+        chatTitle: '吹水群',
+        senderId: 'u_qq_admin',
+        senderName: '群主',
+        mentionedBot: true,
+        text: '帮我查一下最近的 PR 失败原因',
+        createdAt: '2026-12-04T14:00:15.000Z',
+      })
+      expect(adminGroup.action).toBe('triggered')
+      const adminTrigger = await db.trigger.findById(adminGroup.triggerId!)
+      expect(await triggerStrength(adminTrigger!)).toBe('explicit')
+      expect(await resolveChatTriggerAuthority(adminTrigger!)).toMatchObject({
+        role: 'admin',
+        canDispatch: true,
+      })
+
+      const pendingAsk = await db.inbox.enqueueAsk({
+        id: `ask-admin-only-${suffix}`,
+        type: 'user',
+        origin: 'main',
+        kind: 'ask',
+        threadId: `qq:group:${grpId}`,
+        triggerId: adminGroup.triggerId!,
+        message: '确认是否直接合并这个改动？',
+      })
+
+      const memberHijackAttempt = await channel.handleInbound({
+        messageId: `qq_pub_hijack_${suffix}`,
+        scope: 'group',
+        chatId: grpId,
+        senderId: 'u_qq_member',
+        senderName: '普通群友',
+        mentionedBot: true,
+        text: `answer [${pendingAsk.id}]: 同意合并`,
+        createdAt: '2026-12-04T14:00:20.000Z',
+      })
+      expect(memberHijackAttempt.action).toBe('triggered')
+      expect(await db.inbox.findById(pendingAsk.id)).toMatchObject({ status: 'pending', answer: null })
+
+      const adminAnswer = await channel.handleInbound({
+        messageId: `qq_pub_answer_${suffix}`,
+        scope: 'group',
+        chatId: grpId,
+        senderId: 'u_qq_admin',
+        senderName: '群主',
+        mentionedBot: true,
+        text: `answer [${pendingAsk.id}]: 可以合并`,
+        createdAt: '2026-12-04T14:00:25.000Z',
+      })
+      expect(adminAnswer).toEqual({
+        action: 'answered',
+        askId: pendingAsk.id,
+        threadId: `qq:group:${grpId}`,
+      })
+      expect(await db.inbox.findById(pendingAsk.id)).toMatchObject({ status: 'done', answer: '可以合并' })
+    }
+    finally {
+      if (prevQqConfig === null || prevQqConfig === undefined)
+        await storage.removeItem('chat-config:qq.json')
+      else
+        await storage.setItem('chat-config:qq.json', prevQqConfig)
+    }
   })
 })
