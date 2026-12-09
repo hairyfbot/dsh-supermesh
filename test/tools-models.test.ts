@@ -70,6 +70,30 @@ describe('ticket and worker transactions', () => {
     await expect(models.worker.queue(ticketId, 'p1', 'dsh/中文分支')).rejects.toThrow('分支名只能是 ASCII')
   })
 
+  it('worker session ids keep every dispatched worker instead of a recent page', async () => {
+    const workers = Array.from({ length: 150 }, (_, index) => ({
+      id: `worker-session-${index}`,
+      ticketId,
+      status: 'ended' as const,
+      createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString(),
+      startedAt: null,
+      endedAt: now,
+      title: null,
+      endedReason: 'completed' as const,
+      branch: null,
+      worktree: null,
+      reportState: null,
+      report: null,
+      reportAt: null,
+      backgroundUntil: null,
+      recoveryNote: null,
+    }))
+    await connection.insertInto('worker').values(workers).execute()
+    const sessionIds = await models.worker.listSessionIds()
+    expect(sessionIds).toHaveLength(workers.length)
+    expect(new Set(sessionIds)).toEqual(new Set(workers.map(worker => worker.id)))
+  })
+
   it('worker report records facts without writing the project inbox', async () => {
     const worker = await models.worker.queue(ticketId, 'p1')
     await models.worker.reportProgress(worker.id, 'failed', 'Compiler failed')

@@ -102,8 +102,9 @@ export class Worker extends Model<DB, 'worker'> {
     return this.db.selectFrom('worker').selectAll().where('id', '=', id).executeTakeFirst()
   }
 
-  async listRecent(limit = 100): Promise<Selectable<DB['worker']>[]> {
-    return this.db.selectFrom('worker').selectAll().orderBy('createdAt', 'desc').orderBy('id').limit(Math.max(1, Math.min(1000, limit))).execute()
+  async listSessionIds(): Promise<string[]> {
+    const rows = await this.db.selectFrom('worker').select('id').execute()
+    return rows.map(row => row.id)
   }
 
   async listQueued(): Promise<Selectable<DB['worker']>[]> {
