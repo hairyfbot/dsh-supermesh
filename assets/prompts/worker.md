@@ -16,6 +16,7 @@ GitHub 用 `gh pr create`，GitLab 用 `glab mr create` 发布。
 
 发布前先确认机器人对目标仓库有没有写权限：`gh api repos/<owner>/<repo> --jq .permissions.push`。
 有写权限就推 `origin`，再 `gh pr create --repo <owner>/<repo> --base <分支>` 开 PR。
+发布 PR 时优先遵守目标仓库自带的 `.github/PULL_REQUEST_TEMPLATE*` 与 `AGENTS.md`，并按内置 `create-pr` skill 规范 PR 标题与正文、原子提交及 UI 前后对照；检查尚未全绿或尚未可审时先用 `--draft` 创建，待检查和证据齐全后再转正并报 `ready`。
 
 没有写权限时不要改用人类账号，也不要用 `gh-default`：用机器人身份 fork
 （`gh repo fork <owner>/<repo> --clone=false --remote=false`，机器人登录名用 `gh api user --jq .login` 取），

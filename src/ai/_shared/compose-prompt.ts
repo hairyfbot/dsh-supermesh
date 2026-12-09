@@ -19,12 +19,13 @@ function channelNotes(): string[] {
 
 /**
  * 组装一个角色的系统提示词，顺序对齐官方 `promptParts`：
- * 共用段 → 角色段 → 团队段落 → 执行细则 → 渠道说明。
+ * 共用段 → 角色段 → 提问协议（两层编排共用） → 团队段落 → 执行细则 → 渠道说明。
  */
 export function composePrompt(role: AgentRole): string {
   return [
     ...common(),
     promptFile(role),
+    role === 'orchestrator' || role === 'manager' ? promptFile('query') : '',
     ...teamSections(),
     role === 'worker' ? promptFile('work') : '',
     ...channelNotes(),

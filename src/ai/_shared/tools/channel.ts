@@ -284,7 +284,8 @@ export const reply_channel = defineTool({
 
     if (identity.role === 'project' && thread.projectId !== identity.projectId) {
       const tickets = await Promise.all((await db.ticketThread.listByThread(thread.id)).map(link => db.ticket.findById(link.ticketId)))
-      if (!tickets.some(ticket => ticket?.projectId === identity.projectId))
+      const routed = identity.projectId ? await db.inbox.isRoutedToProject(identity.projectId, trigger.id) : false
+      if (!routed && !tickets.some(ticket => ticket?.projectId === identity.projectId))
         throw new Error('触发不属于当前项目')
     }
 
