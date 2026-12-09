@@ -20,7 +20,7 @@ export const neverBundle = [
 export const clientNeverBundle = [...neverBundle, 'node:*']
 
 /** Client-safe dependencies that must be inlined into the Client artifact. */
-export const clientAlwaysBundle = [/^@reause\//, /^react-if-lite$/]
+export const clientAlwaysBundle = [/^@reause\//, /^react-if-lite$/, /^dsh-unified-model$/]
 
 const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')) as { name: string }
 const id = JSON.stringify(pkg.name)

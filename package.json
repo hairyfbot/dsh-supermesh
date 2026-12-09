@@ -108,6 +108,7 @@
     "dsh-client-hoist": "catalog:utils",
     "dsh-h3": "catalog:utils",
     "dsh-taiwind": "catalog:utils",
+    "dsh-unified-model": "catalog:utils",
     "h3": "catalog:http",
     "kysely": "catalog:database",
     "kysely-model": "catalog:database",

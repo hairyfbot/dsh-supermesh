@@ -1,4 +1,4 @@
-import { A as setting, B as now, C as latestTriggerStrength, D as addressedToBot, E as channel, F as array, G as ChannelError, H as record, I as cursorAt, L as digest, M as singlet, N as db, O as ticketAllowed, P as DSH_PLUGIN_HOME, R as escapeRegex, S as inbox, T as chat, U as text, V as number, W as timestamp, _ as worktree, a as resolveEffectiveTicketPolicy, b as channelProxyEnvironment, c as extractChatScopeAndId, d as closeThread, f as recordThread, g as project, h as server, i as registerTicketApproval, j as defineService, k as roleModel, l as answerLines, m as archive, n as hasTicketApprovalGrant, o as isChatChannelId, p as worker$1, r as normalizeAndValidateTicketApproval, s as listChatChannelIds, t as consumeTicketApprovalGrant, u as bindThreads, v as devops, w as courier, x as session, y as shell, z as identity } from "./adapter-BqmEW3id.js";
+import { A as roleModel, B as identity, C as latestTriggerStrength, D as channel, E as chat, F as DSH_PLUGIN_HOME, G as timestamp, H as number, I as array, K as ChannelError, L as cursorAt, M as defineService, N as singlet, O as addressedToBot, P as db, R as digest, S as inbox, T as courier, U as record, V as now, W as text, _ as worktree, a as resolveEffectiveTicketPolicy, b as channelProxyEnvironment, c as extractChatScopeAndId, d as closeThread, f as recordThread, g as project, h as server, i as registerTicketApproval, j as setting, k as ticketAllowed, l as answerLines, m as archive, n as hasTicketApprovalGrant, o as isChatChannelId, p as worker$1, r as normalizeAndValidateTicketApproval, s as listChatChannelIds, t as consumeTicketApprovalGrant, u as bindThreads, v as devops, w as resolveChatTriggerAuthority, x as session, y as shell, z as escapeRegex } from "./adapter-Cx8-v-Eg.js";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -2179,6 +2179,7 @@ const reply_channel = defineTool({
 			ticketId: null,
 			message: args.text
 		});
+		if (thread.kind === "chat" && isChatChannelId(thread.channelId)) chat.getChannel(thread.channelId)?.publish(row.id).catch(() => void 0);
 		return JSON.stringify({
 			id: row.id,
 			status: "queued"
@@ -2214,7 +2215,7 @@ const inbox_list = defineTool({
 });
 const read_mailbox = defineTool({
 	name: "read_mailbox",
-	description: "读取当前角色未处理邮件，以及可用项目的 id、仓库地址、归一化仓库名和本地路径。可传 ids 一次读取指定多条邮件。投递失败的对外回复也会出现在这里，可用 inbox_kill 放弃。渠道邮件带 trigger 事实（actor / human / mentioned / strength）和 thread 事实（triage / project / repository）：thread.project 是服务端按仓库匹配好的归属，为空表示没有启用项目对应这个仓库。strength=inferred 只是候选，只能分诊记录，不能建票；strength=self 是你自己开的 issue，可以直接建票。读取标为已读，处理完用 inbox_kill，ask 必须用 answer。",
+	description: "读取当前角色未处理邮件，以及可用项目的 id、仓库地址、归一化仓库名和本地路径。可传 ids 一次读取指定多条邮件。投递失败的对外回复也会出现在这里，可用 inbox_kill 放弃。渠道邮件带 trigger 事实（actor / human / mentioned / strength / 聊天渠道的 senderRole 与 canDispatch）、thread 事实（triage / project / repository）以及聊天渠道的近期上下文与人设（chatContext）：聊天邮件读完后可直接 reply_channel 接话，无需为普通聊天再多调一次 read_channel。strength=inferred 只是候选，只能分诊记录，不能建票；strength=self 是你自己开的 issue，可以直接建票。读取标为已读，处理完用 inbox_kill，ask 必须用 answer。",
 	parameters: { ids: {
 		type: "array",
 		items: { type: "string" },
@@ -2230,7 +2231,12 @@ const read_mailbox = defineTool({
 			text: value
 		}]
 	},
-	execute: async (args, exec) => JSON.stringify(await inbox.read(exec.agent?.session.id ?? "", args.ids))
+	execute: async (args, exec) => {
+		const mailbox = await inbox.read(exec.agent?.session.id ?? "", args.ids);
+		const chatThreadIds = new Set(mailbox.messages.filter((message) => message.thread?.kind === "chat" && message.threadId).map((message) => message.threadId));
+		for (const threadId of chatThreadIds) await markThread(exec, threadId);
+		return JSON.stringify(mailbox);
+	}
 });
 const inbox_kill = defineTool({
 	name: "inbox_kill",
@@ -3064,6 +3070,10 @@ const ask_user = defineTool({
 		if (args.triggerId && !trigger) throw new Error("触发不存在");
 		const thread = trigger ? await db.thread.findById(trigger.threadId) : null;
 		if (trigger && (!thread || thread.kind === "ci" || thread.kind !== "chat" && !thread.url)) throw new Error("该触发没有可回复地址");
+		if (args.approval && trigger && thread?.kind === "chat" && isChatChannelId(thread.channelId) && Boolean(trigger.mentioned)) {
+			const authority = await resolveChatTriggerAuthority(trigger, thread);
+			if (authority && !authority.canDispatch) throw new Error(`触发 ${trigger.id} 的发送者不是管理员，不得发起建单审批卡片：请直接用 reply_channel 自然婉拒，提示由管理员亲自 @ 发起任务。`);
+		}
 		const approval = args.approval ? await normalizeAndValidateTicketApproval({
 			approval: args.approval,
 			trigger,
@@ -3596,6 +3606,18 @@ const attach_thread_to_ticket = defineTool({
 		if (!ticket || ticket.status === "cancelled") throw new Error("工单不存在或已 cancelled");
 		const thread = await db.thread.findById(args.threadId);
 		if (!thread) throw new Error("话题不存在");
+		if (thread.kind === "chat" && isChatChannelId(thread.channelId)) {
+			const admission = await latestTriggerStrength([thread.id]);
+			if (admission) {
+				const trigger = await db.trigger.findById(admission.triggerId);
+				if (Boolean(trigger?.mentioned) && admission.strength !== "explicit" && admission.strength !== "self") {
+					if (!await hasTicketApprovalGrant(thread.channelId, {
+						triggerId: admission.triggerId,
+						threadId: thread.id
+					})) throw new Error(`触发 ${admission.triggerId} 的发送者不是管理员，不能将群聊话题挂载到工单或驱动既有任务。`);
+				}
+			}
+		}
 		if ((await db.ticketThread.listByTicket(ticket.id)).some((row) => row.threadId === thread.id)) return JSON.stringify({
 			linked: true,
 			existing: true
@@ -3724,7 +3746,9 @@ const create_ticket$1 = defineTool({
 			const trigger = await db.trigger.findById(admission.triggerId);
 			const thread = trigger ? await db.thread.findById(trigger.threadId) : args.threadIds[0] ? await db.thread.findById(args.threadIds[0]) : void 0;
 			if (thread?.kind === "chat" && isChatChannelId(thread.channelId)) {
-				if (!(Boolean(trigger?.mentioned) || admission.strength === "self")) {
+				if (Boolean(trigger?.mentioned) && admission.strength !== "self") {
+					if (admission.strength !== "explicit") throw new Error(`触发 ${admission.triggerId} 的发送者不是管理员，没有建单与派活权限：只能正常聊天或礼貌婉拒，不得建票，也不要发起建单审批卡片。如需干活，请提示由管理员亲自 @ 发起。`);
+				} else if (admission.strength !== "self") {
 					if (await resolveEffectiveTicketPolicy(thread.channelId, thread.id, (id) => chat.loadConfig(id)) === "require_approval") {
 						if (!await hasTicketApprovalGrant(thread.channelId, {
 							triggerId: admission.triggerId,
@@ -3824,13 +3848,7 @@ const orchestrator = definePreset({
 		commandGoal,
 		skillFilesystem,
 		timeContext,
-		toolBash,
-		toolExecutorPtc,
-		toolFs,
-		toolFsSearch,
-		toolJobs,
 		toolPresent,
-		toolPwsh,
 		toolSkill,
 		toolTodo,
 		toolWeb
@@ -5036,6 +5054,8 @@ await scheduler.ready();
 // src/service/runtime.ts
 let starting = null;
 let dispose = null;
+/** 上一轮刷盘里每条失败回复的原因：只用来去重日志，行不再出现时清掉。 */
+const chatFlushFailures = /* @__PURE__ */ new Map();
 const runtime = defineService({ start() {
 	if (dispose) return Promise.resolve(dispose);
 	if (starting) return starting;
@@ -5163,7 +5183,21 @@ async function activate() {
 			cron: "*/5 * * * * *"
 		}, () => track(async () => {
 			await chat.tickPassiveAll();
-			await chat.flushAll(controller.signal);
+			const flushed = await chat.flushAll(controller.signal);
+			const seen = /* @__PURE__ */ new Set();
+			for (const outcome of flushed) {
+				const key = `${outcome.channelId}:${outcome.id}`;
+				seen.add(key);
+				if (outcome.ok) {
+					chatFlushFailures.delete(key);
+					continue;
+				}
+				const reason = outcome.reason ?? "channel_operation_failed";
+				if (chatFlushFailures.get(key) === reason) continue;
+				chatFlushFailures.set(key, reason);
+				console.warn(`[supermesh:chat:flush] ${key} -> ${reason}`);
+			}
+			for (const key of chatFlushFailures.keys()) if (!seen.has(key)) chatFlushFailures.delete(key);
 		})));
 		dispose = close;
 		return close;
@@ -5206,13 +5240,7 @@ async function apply(ctx) {
 	}, "supermesh:presets");
 	ctx.on("agent/created", ({ agent }) => handleAgentCreated(ctx, agent));
 	ctx.on("session/event", handleSessionEvent);
-	await ctx.effect(() => server(ctx, {
-		origin: ctx.webServer.getOrigin(),
-		owner: (event) => {
-			const admission = ctx.connection.admit({ headers: event.req.headers });
-			return !("rejection" in admission) && admission.peer.principal.kind === "owner";
-		}
-	}), "supermesh:routes");
+	await ctx.effect(() => server(ctx, { admit: (event) => ctx.connection.admit({ headers: event.req.headers }) }), "supermesh:routes");
 	await ctx.effect(() => runtime.start(), "supermesh:runtime");
 	await ctx.effect(() => skill.install(ctx), "supermesh:skills");
 }

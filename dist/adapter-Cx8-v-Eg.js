@@ -1,5 +1,5 @@
 import { copyFileSync, existsSync, mkdirSync } from "node:fs";
-import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, delimiter, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import process from "node:process";
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -15,13 +15,14 @@ import { HTTPError, defineHandler, getQuery, getRouterParam, readBody } from "h3
 import { createStorage } from "unstorage";
 import fs from "unstorage/drivers/fs";
 import { Session, SessionId } from "@deepseek-ai/dsh-session";
-import { access, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { access as access$1, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { realpathNormalize } from "@deepseek-ai/dsh-workspace";
 import { credentialRef } from "@deepseek-ai/dsh-credentials";
 import { ApiError, MemoryRefIndexStore, MsgType, QQBot, contentSanitizer, errorHandler, messageFilter, quoteRef } from "@tencent-connect/qqbot-nodejs";
 import { Buffer } from "node:buffer";
 import { startQrConnect } from "@tencent-connect/qqbot-connector";
 import { toString } from "qrcode";
+import { ApiError as ApiError$1, MediaDownloader, MemoryStorage, MessageItemType, MessageType, NoContextError, WeChatBot, createLogger } from "@wechatbot/wechatbot";
 import { execFile, spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import { promisify, stripVTControlCharacters } from "node:util";
@@ -1172,7 +1173,8 @@ const CHANNEL_FALLBACK = {
 	github: "GitHub",
 	gitlab: "GitLab",
 	feishu: "飞书",
-	qq: "QQ"
+	qq: "QQ",
+	wechat: "微信"
 };
 const closedName = (threadId) => `thread_closed:${threadId}`;
 let creation = Promise.resolve();
@@ -2014,6 +2016,7 @@ const defaults = {
 	autoMerge: false,
 	autoMergeMaxLines: 200,
 	autoArchiveWorkers: false,
+	inboxPush: true,
 	deliveryMaxAttempts: 3,
 	deliveryRetryCeilingSeconds: 60,
 	collectIntervalSeconds: 60,
@@ -2090,7 +2093,7 @@ function valid(value, allowEmpty = false) {
 	if (!allowEmpty && entries.length === 0) return false;
 	return entries.every(([key, entry]) => {
 		if (key === "administrators") return Array.isArray(entry) && entry.length <= 100 && entry.every((name) => typeof name === "string" && /^[a-z0-9][\w.-]{0,254}$/i.test(name.trim()));
-		if (key === "autoMerge" || key === "autoArchiveWorkers") return typeof entry === "boolean";
+		if (key === "autoMerge" || key === "autoArchiveWorkers" || key === "inboxPush") return typeof entry === "boolean";
 		if (key === "inferred") return entry === "off" || entry === "observe" || entry === "auto";
 		if (key === "models") return validModels(entry, allowEmpty);
 		if (key === "workerPreset") return entry === null || typeof entry === "string" && entry.trim().length > 0;
@@ -2137,6 +2140,14 @@ function normalizeAdministrators(names) {
 }
 // src/server/routes/agent.model.get.ts
 var agent_model_get_default = defineHandler(async () => (await setting.load()).models);
+// src/storage/orchestrator.ts
+let access = Promise.resolve();
+/** 主编排会话 ID 只有一个键：并发的原子写入在 Windows 上会互相撞 rename，串行化它的读写。 */
+function orchestratorId(operation) {
+	const result = access.then(operation, operation);
+	access = result.then(() => void 0, () => void 0);
+	return result;
+}
 // src/service/role-model.ts
 const roleModel = defineService({
 	async resolve(model) {
@@ -2216,7 +2227,7 @@ const roleModel = defineService({
 async function roleSessionIds(role) {
 	if (role === "observer") return [];
 	if (role === "main") {
-		const id = await storage.getItem("orchestrator.id");
+		const id = await orchestratorId(() => storage.getItem("orchestrator.id"));
 		return id ? [id] : [];
 	}
 	if (role === "project") return (await db.project.listAll()).flatMap((project) => project.orchestratorSessionId ? [project.orchestratorSessionId] : []);
@@ -3883,7 +3894,7 @@ const feishuDriver = {
 	}
 };
 // src/channel/qq/keyboard.ts
-function nonEmpty$1(value) {
+function nonEmpty$2(value) {
 	if (typeof value !== "string") return void 0;
 	return value.trim() || void 0;
 }
@@ -3931,7 +3942,7 @@ function buildQqApprovalKeyboard(approval) {
 function formatQqApprovalMarkdown(approval, question) {
 	const lines = [approval.title ? `**【建单确认】${approval.title}**` : "**【建单确认】检测到可跟进事项**"];
 	if (approval.projectId) lines.push(`项目：\`${approval.projectId}\``);
-	const detail = nonEmpty$1(approval.summary) ?? nonEmpty$1(question);
+	const detail = nonEmpty$2(approval.summary) ?? nonEmpty$2(question);
 	if (detail) {
 		lines.push("");
 		lines.push(detail);
@@ -3943,14 +3954,14 @@ function formatQqApprovalMarkdown(approval, question) {
 function formatQqApprovalFallbackText(approval, question) {
 	const lines = [approval.title ? `【建单确认】${approval.title}` : "【建单确认】检测到可跟进事项"];
 	if (approval.projectId) lines.push(`项目：${approval.projectId}`);
-	const detail = nonEmpty$1(approval.summary) ?? nonEmpty$1(question);
+	const detail = nonEmpty$2(approval.summary) ?? nonEmpty$2(question);
 	if (detail) lines.push(detail);
 	lines.push("");
 	lines.push(`请直接引用回复「允许」确认建单，或回复「忽略」取消（也可发送：answer [${approval.askId}]: 允许）。`);
 	return lines.join("\n");
 }
 function parseQqInteractionAction(event) {
-	const rawData = nonEmpty$1(event?.data?.resolved?.button_data);
+	const rawData = nonEmpty$2(event?.data?.resolved?.button_data);
 	if (!rawData) return null;
 	let parsed;
 	try {
@@ -3962,14 +3973,14 @@ function parseQqInteractionAction(event) {
 	const record = parsed;
 	if (record.t !== "approval") return null;
 	if (record.a !== "approve" && record.a !== "reject") return null;
-	const askId = nonEmpty$1(record.id);
+	const askId = nonEmpty$2(record.id);
 	if (!askId) return null;
-	const senderId = nonEmpty$1(event.group_member_openid) ?? nonEmpty$1(event.user_openid) ?? nonEmpty$1(event.data?.resolved?.user_id);
+	const senderId = nonEmpty$2(event.group_member_openid) ?? nonEmpty$2(event.user_openid) ?? nonEmpty$2(event.data?.resolved?.user_id);
 	if (!senderId) return null;
-	const chatId = nonEmpty$1(event.group_openid) ?? nonEmpty$1(event.channel_id) ?? nonEmpty$1(event.user_openid) ?? senderId;
-	const actionId = nonEmpty$1(event.id);
-	const messageId = nonEmpty$1(event.data?.resolved?.message_id);
-	const createdAt = nonEmpty$1(event.timestamp);
+	const chatId = nonEmpty$2(event.group_openid) ?? nonEmpty$2(event.channel_id) ?? nonEmpty$2(event.user_openid) ?? senderId;
+	const actionId = nonEmpty$2(event.id);
+	const messageId = nonEmpty$2(event.data?.resolved?.message_id);
+	const createdAt = nonEmpty$2(event.timestamp);
 	return {
 		...actionId ? { actionId } : {},
 		askId,
@@ -3981,7 +3992,7 @@ function parseQqInteractionAction(event) {
 	};
 }
 // src/channel/qq/normalize.ts
-function nonEmpty(value) {
+function nonEmpty$1(value) {
 	if (typeof value !== "string") return void 0;
 	return value.trim() || void 0;
 }
@@ -3990,7 +4001,7 @@ function asRecord(value) {
 	return value;
 }
 function normalizeAttachmentUrl(url) {
-	const trimmed = nonEmpty(url);
+	const trimmed = nonEmpty$1(url);
 	if (!trimmed) return void 0;
 	return trimmed.startsWith("//") ? `https:${trimmed}` : trimmed;
 }
@@ -4013,7 +4024,7 @@ function hasBotMentionInText(content, botAppId) {
 	const escaped = botAppId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 	return new RegExp(`<@!?${escaped}>`).test(content);
 }
-function formatQuoteBlock(quoteText) {
+function formatQuoteBlock$1(quoteText) {
 	const lines = quoteText.split(/\r?\n/).map((line) => line.trimEnd());
 	while (lines.length > 0 && !lines[0].trim()) lines.shift();
 	while (lines.length > 0 && !lines.at(-1).trim()) lines.pop();
@@ -4023,15 +4034,15 @@ function formatQuoteBlock(quoteText) {
 function extractQuoteInfo(mCtx, rawRecord, opts) {
 	const msg = mCtx.message;
 	const stateQuote = mCtx.state?.quote;
-	const explicitRefMessageId = nonEmpty(asRecord(rawRecord?.message_reference)?.message_id);
+	const explicitRefMessageId = nonEmpty$1(asRecord(rawRecord?.message_reference)?.message_id);
 	const rawElements = Array.isArray(msg.msgElements) ? msg.msgElements : Array.isArray(rawRecord?.msg_elements) ? rawRecord.msg_elements : void 0;
-	const refKey = nonEmpty(stateQuote?.refKey) ?? nonEmpty(msg.refMsgIdx) ?? nonEmpty(rawElements?.[0]?.msg_idx);
+	const refKey = nonEmpty$1(stateQuote?.refKey) ?? nonEmpty$1(msg.refMsgIdx) ?? nonEmpty$1(rawElements?.[0]?.msg_idx);
 	const entryFromState = stateQuote?.entry;
 	const entryFromStore = !entryFromState && refKey ? opts?.refStore?.get(refKey) : void 0;
 	const resolvedEntry = entryFromState ?? entryFromStore;
-	const replyToMessageId = nonEmpty(resolvedEntry?.messageId) ?? explicitRefMessageId ?? refKey;
-	let quoteText = nonEmpty(stateQuote?.text) ?? nonEmpty(stateQuote?.rawContent) ?? nonEmpty(resolvedEntry?.content);
-	if (!quoteText && refKey && rawElements && rawElements.length > 0) quoteText = nonEmpty(rawElements[0]?.content);
+	const replyToMessageId = nonEmpty$1(resolvedEntry?.messageId) ?? explicitRefMessageId ?? refKey;
+	let quoteText = nonEmpty$1(stateQuote?.text) ?? nonEmpty$1(stateQuote?.rawContent) ?? nonEmpty$1(resolvedEntry?.content);
+	if (!quoteText && refKey && rawElements && rawElements.length > 0) quoteText = nonEmpty$1(rawElements[0]?.content);
 	if (quoteText === "[empty message]") quoteText = void 0;
 	const quotedBotEntry = Boolean(resolvedEntry && resolvedEntry.isBot === true);
 	return {
@@ -4048,8 +4059,8 @@ function extractImageAttachments(msg, rawRecord, messageId) {
 		if (!item || !isImageMime(item.content_type)) continue;
 		const url = normalizeAttachmentUrl(item.url);
 		if (!url) continue;
-		const fileName = nonEmpty(item.filename);
-		const mimeType = nonEmpty(item.content_type);
+		const fileName = nonEmpty$1(item.filename);
+		const mimeType = nonEmpty$1(item.content_type);
 		attachments.push({
 			kind: "image",
 			url,
@@ -4065,22 +4076,22 @@ function normalizeQqMessage(mCtx, opts) {
 	const msg = mCtx.message;
 	const rawRecord = asRecord(msg.raw);
 	const rawAuthor = asRecord(rawRecord?.author);
-	const messageId = nonEmpty(msg.messageId) ?? nonEmpty(rawRecord?.id);
+	const messageId = nonEmpty$1(msg.messageId) ?? nonEmpty$1(rawRecord?.id);
 	if (!messageId) return null;
-	const eventType = nonEmpty(msg.rawEventType);
-	const kind = nonEmpty(msg.kind)?.toLowerCase();
+	const eventType = nonEmpty$1(msg.rawEventType);
+	const kind = nonEmpty$1(msg.kind)?.toLowerCase();
 	const scope = kind === "c2c" || kind === "dm" || eventType === "C2C_MESSAGE_CREATE" || eventType === "DIRECT_MESSAGE_CREATE" ? "direct" : "group";
-	const memberOpenid = nonEmpty(rawAuthor?.member_openid);
-	const userOpenid = nonEmpty(rawAuthor?.user_openid);
-	const authorId = nonEmpty(rawAuthor?.id) ?? nonEmpty(msg.author?.id) ?? nonEmpty(msg.senderId);
+	const memberOpenid = nonEmpty$1(rawAuthor?.member_openid);
+	const userOpenid = nonEmpty$1(rawAuthor?.user_openid);
+	const authorId = nonEmpty$1(rawAuthor?.id) ?? nonEmpty$1(msg.author?.id) ?? nonEmpty$1(msg.senderId);
 	const senderId = scope === "direct" ? userOpenid ?? memberOpenid ?? authorId : memberOpenid ?? userOpenid ?? authorId;
 	if (!senderId) return null;
-	const groupOpenid = nonEmpty(msg.groupOpenid) ?? nonEmpty(rawRecord?.group_openid) ?? nonEmpty(msg.channelId) ?? nonEmpty(rawRecord?.channel_id) ?? nonEmpty(msg.guildId) ?? nonEmpty(rawRecord?.guild_id);
+	const groupOpenid = nonEmpty$1(msg.groupOpenid) ?? nonEmpty$1(rawRecord?.group_openid) ?? nonEmpty$1(msg.channelId) ?? nonEmpty$1(rawRecord?.channel_id) ?? nonEmpty$1(msg.guildId) ?? nonEmpty$1(rawRecord?.guild_id);
 	if (scope === "group" && !groupOpenid) return null;
 	const chatId = scope === "group" ? groupOpenid : senderId;
-	const senderName = nonEmpty(msg.author?.name) ?? nonEmpty(msg.senderName) ?? nonEmpty(rawAuthor?.username) ?? nonEmpty(rawAuthor?.nickname) ?? senderId;
+	const senderName = nonEmpty$1(msg.author?.name) ?? nonEmpty$1(msg.senderName) ?? nonEmpty$1(rawAuthor?.username) ?? nonEmpty$1(rawAuthor?.nickname) ?? senderId;
 	const isBot = Boolean(msg.author?.isBot ?? msg.senderIsBot ?? rawAuthor?.bot);
-	const botAppId = nonEmpty(opts?.botAppId) ?? nonEmpty(mCtx.bot?.appId);
+	const botAppId = nonEmpty$1(opts?.botAppId) ?? nonEmpty$1(mCtx.bot?.appId);
 	const quote = extractQuoteInfo(mCtx, rawRecord, opts);
 	const ownIds = opts?.ownMessageIds;
 	const quotedOwnMessage = Boolean(quote.quotedBotEntry || ownIds && quote.replyToMessageId && ownIds.has(quote.replyToMessageId) || ownIds && quote.refKey && ownIds.has(quote.refKey));
@@ -4093,11 +4104,11 @@ function normalizeQqMessage(mCtx, opts) {
 	const rawTextContent = typeof rawRecord?.content === "string" ? rawRecord.content : void 0;
 	const mentionedBot = scope === "direct" || eventType === "GROUP_AT_MESSAGE_CREATE" || eventType === "AT_MESSAGE_CREATE" || mCtx.state?.mention?.wasMentioned === true || mentionedInArray || hasBotMentionInText(msg.content, botAppId) || hasBotMentionInText(rawTextContent, botAppId) || quotedOwnMessage;
 	const cleanedText = stripBotMentions(msg.content ?? rawTextContent ?? "", botAppId);
-	const quoteBlock = quote.quoteText ? formatQuoteBlock(quote.quoteText) : "";
+	const quoteBlock = quote.quoteText ? formatQuoteBlock$1(quote.quoteText) : "";
 	const text = quoteBlock && cleanedText ? `${quoteBlock}\n${cleanedText}` : cleanedText || quoteBlock;
 	const attachments = extractImageAttachments(msg, rawRecord, messageId);
 	const refId = scope === "direct" ? `c2c:${senderId}` : `group:${groupOpenid}`;
-	const createdAt = nonEmpty(msg.timestamp) ?? nonEmpty(rawRecord?.timestamp) ?? (/* @__PURE__ */ new Date()).toISOString();
+	const createdAt = nonEmpty$1(msg.timestamp) ?? nonEmpty$1(rawRecord?.timestamp) ?? (/* @__PURE__ */ new Date()).toISOString();
 	return {
 		messageId,
 		scope,
@@ -4113,6 +4124,10 @@ function normalizeQqMessage(mCtx, opts) {
 		createdAt,
 		...rawRecord ? { raw: rawRecord } : {}
 	};
+}
+function sanitizeQqPlainText(raw) {
+	const normalized = raw.replace(/\r\n?/g, "\n");
+	return normalized.replace(/^```[^\n`]*\n?/gm, "").replace(/```/g, "").replace(/`([^`\n]+)`/g, "$1").replace(/\[([^\]\n]+)\]\(https?:\/\/[^)\s]+\)/g, "$1").replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/(^|[\s(（])__([^_\n]+)__(?=$|[\s.,!?，。！？)）])/g, "$1$2").replace(/^\s{0,3}#{1,6}\s+/gm, "").replace(/^\s*[-*+]\s+/gm, "").replace(/\n{3,}/g, "\n\n").trim() || normalized.trim();
 }
 function normalizeQqScope(scope) {
 	return scope === "group" ? "group" : "c2c";
@@ -4310,7 +4325,7 @@ function resolveReplyTarget(input) {
 	};
 }
 // src/channel/qq/driver.ts
-const OWN_MESSAGE_ID_LIMIT = 256;
+const OWN_MESSAGE_ID_LIMIT$1 = 256;
 const TOKEN_TIMEOUT_MS = 1e4;
 const CONNECT_READY_TIMEOUT_MS = 3e4;
 const DEFAULT_TOKEN_BASE_URL = "https://bots.qq.com";
@@ -4336,7 +4351,7 @@ function addOwnMessageId(id) {
 	const trimmed = id?.trim();
 	if (!trimmed || ownMessageIds.has(trimmed)) return;
 	ownMessageIds.add(trimmed);
-	while (ownMessageIds.size > OWN_MESSAGE_ID_LIMIT) {
+	while (ownMessageIds.size > OWN_MESSAGE_ID_LIMIT$1) {
 		const oldest = ownMessageIds.keys().next().value;
 		if (oldest === void 0) break;
 		ownMessageIds.delete(oldest);
@@ -4478,13 +4493,14 @@ async function sendWithBot(bot, appId, request, signal) {
 			};
 		}
 	}
+	const content = sanitizeQqPlainText(request.text);
 	const response = await bot.send({
 		target,
 		msgType: MsgType.TEXT,
-		content: request.text,
+		content,
 		...extra ? { extra } : {}
 	});
-	recordOutboundMessage(response, appId, request.text);
+	recordOutboundMessage(response, appId, content);
 	return { remoteId: response.id };
 }
 function readReadyBotName(data) {
@@ -4780,6 +4796,933 @@ function startQqQrBind(callbacks, signal) {
 		disposeConnector();
 	};
 }
+// src/channel/wechat/normalize.ts
+function nonEmpty(value) {
+	if (typeof value !== "string") return void 0;
+	return value.trim() || void 0;
+}
+function encodeWechatMediaKey(descriptor) {
+	return JSON.stringify(descriptor);
+}
+function decodeWechatMediaKey(fileKey) {
+	const trimmed = nonEmpty(fileKey);
+	if (!trimmed) return null;
+	try {
+		const parsed = JSON.parse(trimmed);
+		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+		const obj = parsed;
+		const media = obj.media;
+		if (!media || typeof media !== "object" || Array.isArray(media)) return null;
+		const mediaObj = media;
+		const encryptQueryParam = typeof mediaObj.encrypt_query_param === "string" ? mediaObj.encrypt_query_param : "";
+		const aesKey = typeof mediaObj.aes_key === "string" ? mediaObj.aes_key : "";
+		const fullUrl = typeof mediaObj.full_url === "string" ? mediaObj.full_url : void 0;
+		if (!encryptQueryParam && !fullUrl) return null;
+		const aeskey = typeof obj.aeskey === "string" && obj.aeskey.trim() ? obj.aeskey.trim() : void 0;
+		return {
+			media: {
+				encrypt_query_param: encryptQueryParam,
+				aes_key: aesKey,
+				...mediaObj.encrypt_type === 0 || mediaObj.encrypt_type === 1 ? { encrypt_type: mediaObj.encrypt_type } : {},
+				...fullUrl ? { full_url: fullUrl } : {}
+			},
+			...aeskey ? { aeskey } : {}
+		};
+	} catch {
+		return null;
+	}
+}
+function formatQuoteBlock(quoteText) {
+	const lines = quoteText.split(/\r?\n/).map((line) => line.trimEnd());
+	while (lines.length > 0 && !lines[0].trim()) lines.shift();
+	while (lines.length > 0 && !lines.at(-1).trim()) lines.pop();
+	if (lines.length === 0) return "";
+	return lines.map((line) => `> ${line}`).join("\n");
+}
+function resolveQuoteDetails(items, quoted) {
+	const wireRef = items.find((item) => item.ref_msg)?.ref_msg;
+	const replyToMessageId = nonEmpty(quoted?.messageId) ?? nonEmpty(wireRef?.svr_id) ?? nonEmpty(wireRef?.message_item?.msg_id);
+	const quotedBody = nonEmpty(quoted?.text) ?? nonEmpty(wireRef?.message_item?.text_item?.text) ?? nonEmpty(wireRef?.message_item?.voice_item?.text) ?? (wireRef?.message_item?.file_item?.file_name ? `[文件: ${wireRef.message_item.file_item.file_name}]` : void 0) ?? (wireRef?.message_item?.type === MessageItemType.IMAGE ? "[图片]" : void 0) ?? (wireRef?.message_item?.type === MessageItemType.VIDEO ? "[视频]" : void 0);
+	const title = nonEmpty(quoted?.title) ?? nonEmpty(wireRef?.title);
+	let quoteText = quotedBody;
+	if (title && quoteText && title !== quoteText) quoteText = `${title}: ${quoteText}`;
+	else if (!quoteText && title) quoteText = title;
+	return {
+		...quoteText ? { quoteText } : {},
+		...replyToMessageId ? { replyToMessageId } : {}
+	};
+}
+function extractBodyAndAttachments(items, messageId) {
+	const textParts = [];
+	const attachments = [];
+	for (const item of items) {
+		if (item.type === MessageItemType.TEXT || item.text_item) {
+			const text = nonEmpty(item.text_item?.text);
+			if (text) textParts.push(text);
+		}
+		if (item.type === MessageItemType.IMAGE || item.image_item) {
+			const img = item.image_item;
+			const media = img?.media;
+			const url = nonEmpty(img?.url);
+			const fileKey = media ? encodeWechatMediaKey({
+				media,
+				...img?.aeskey ? { aeskey: img.aeskey } : {}
+			}) : void 0;
+			if (fileKey || url) {
+				const sizeNum = img?.hd_size ?? img?.mid_size;
+				const parsedSize = typeof sizeNum === "number" ? sizeNum : typeof sizeNum === "string" && /^\d+$/.test(sizeNum) ? Number(sizeNum) : void 0;
+				attachments.push({
+					kind: "image",
+					messageId,
+					...fileKey ? { fileKey } : {},
+					...url ? { url } : {},
+					...parsedSize !== void 0 && Number.isFinite(parsedSize) && parsedSize >= 0 ? { size: parsedSize } : {}
+				});
+			}
+		}
+		if (item.type === MessageItemType.VOICE || item.voice_item) {
+			const voice = item.voice_item;
+			const transcript = nonEmpty(voice?.text);
+			textParts.push(transcript ?? "[语音消息]");
+			if (voice?.media) attachments.push({
+				kind: "audio",
+				messageId,
+				fileKey: encodeWechatMediaKey({ media: voice.media })
+			});
+		}
+		if (item.type === MessageItemType.FILE || item.file_item) {
+			const file = item.file_item;
+			const fileName = nonEmpty(file?.file_name);
+			textParts.push(fileName ? `[文件: ${fileName}]` : "[文件]");
+			if (file?.media) {
+				const parsedSize = file.len && /^\d+$/.test(file.len) ? Number(file.len) : void 0;
+				attachments.push({
+					kind: "file",
+					messageId,
+					fileKey: encodeWechatMediaKey({ media: file.media }),
+					...fileName ? { fileName } : {},
+					...parsedSize !== void 0 && Number.isFinite(parsedSize) && parsedSize >= 0 ? { size: parsedSize } : {}
+				});
+			}
+		}
+		if (item.type === MessageItemType.VIDEO || item.video_item) {
+			const video = item.video_item;
+			textParts.push("[视频]");
+			if (video?.media) {
+				const parsedSize = typeof video.video_size === "number" ? video.video_size : typeof video.video_size === "string" && /^\d+$/.test(video.video_size) ? Number(video.video_size) : void 0;
+				attachments.push({
+					kind: "video",
+					messageId,
+					fileKey: encodeWechatMediaKey({ media: video.media }),
+					...parsedSize !== void 0 && Number.isFinite(parsedSize) && parsedSize >= 0 ? { size: parsedSize } : {}
+				});
+			}
+		}
+	}
+	return {
+		textParts,
+		attachments
+	};
+}
+function resolveMessageId(wire, fallbackMessageId) {
+	const fromIncoming = nonEmpty(fallbackMessageId);
+	if (fromIncoming) return fromIncoming;
+	const fromWire = nonEmpty(wire.message_id);
+	if (fromWire) return fromWire;
+	const fromClient = nonEmpty(wire.client_id);
+	if (fromClient) return fromClient;
+	if (typeof wire.seq === "number" && Number.isFinite(wire.seq)) return `seq:${wire.seq}`;
+	return `wechat:${wire.from_user_id}:${wire.create_time_ms || 0}`;
+}
+function normalizeWireCore(wire, quoted, explicitMessageId, opts) {
+	if (wire.message_type !== MessageType.USER) return null;
+	const senderId = nonEmpty(wire.from_user_id);
+	if (!senderId) return null;
+	const messageId = resolveMessageId(wire, explicitMessageId);
+	const isSelf = Boolean(opts?.ownMessageIds && opts.ownMessageIds.has(messageId) || opts?.botAccountId && senderId === opts.botAccountId);
+	const items = Array.isArray(wire.item_list) ? wire.item_list : [];
+	const { textParts, attachments } = extractBodyAndAttachments(items, messageId);
+	const quote = resolveQuoteDetails(items, quoted);
+	const quoteBlock = quote.quoteText ? formatQuoteBlock(quote.quoteText) : "";
+	const body = textParts.join("\n").trim();
+	const text = quoteBlock && body ? `${quoteBlock}\n${body}` : body || quoteBlock;
+	const createdAt = Number.isFinite(wire.create_time_ms) && wire.create_time_ms > 0 ? new Date(wire.create_time_ms).toISOString() : (/* @__PURE__ */ new Date()).toISOString();
+	return {
+		messageId,
+		scope: "direct",
+		chatId: senderId,
+		senderId,
+		senderName: senderId,
+		isBot: false,
+		...isSelf ? { isSelf: true } : {},
+		mentionedBot: true,
+		text,
+		...attachments.length > 0 ? { attachments } : {},
+		...quote.replyToMessageId ? { replyToMessageId: quote.replyToMessageId } : {},
+		refId: `dm:${senderId}`,
+		createdAt,
+		raw: wire
+	};
+}
+function normalizeWechatMessage(incoming, opts) {
+	return normalizeWireCore(incoming.raw, incoming.quotedMessage, incoming.messageId, opts);
+}
+const STATE_FILE_NAME = "state.json";
+function defaultState() {
+	return {
+		cursor: "",
+		contextTokens: {},
+		typingTickets: {},
+		deliveredMessageIds: []
+	};
+}
+function parsePersistedState(raw) {
+	const parsed = JSON.parse(raw);
+	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new TypeError("invalid_wechat_state");
+	const src = parsed;
+	const cursor = typeof src.cursor === "string" ? src.cursor : "";
+	const accountId = typeof src.accountId === "string" && src.accountId.trim() ? src.accountId.trim() : void 0;
+	const contextTokens = {};
+	if (src.contextTokens && typeof src.contextTokens === "object" && !Array.isArray(src.contextTokens)) for (const [userId, value] of Object.entries(src.contextTokens)) {
+		if (!userId.trim() || !value || typeof value !== "object" || Array.isArray(value)) continue;
+		const item = value;
+		if (typeof item.token === "string" && item.token.trim() && typeof item.updatedAtMs === "number" && Number.isFinite(item.updatedAtMs)) contextTokens[userId] = {
+			token: item.token,
+			updatedAtMs: item.updatedAtMs
+		};
+	}
+	const typingTickets = {};
+	if (src.typingTickets && typeof src.typingTickets === "object" && !Array.isArray(src.typingTickets)) {
+		for (const [userId, value] of Object.entries(src.typingTickets)) if (userId.trim() && typeof value === "string" && value.trim()) typingTickets[userId] = value;
+	}
+	const deliveredMessageIds = [];
+	const seen = /* @__PURE__ */ new Set();
+	if (Array.isArray(src.deliveredMessageIds)) {
+		for (const item of src.deliveredMessageIds) if (typeof item === "string" && item.trim() && !seen.has(item)) {
+			seen.add(item);
+			deliveredMessageIds.push(item);
+		}
+	}
+	return {
+		...accountId ? { accountId } : {},
+		cursor,
+		contextTokens,
+		typingTickets,
+		deliveredMessageIds
+	};
+}
+var WechatStateStore = class {
+	stateDir;
+	filePath;
+	now;
+	deliveredLimit;
+	contextTokenTtlMs;
+	state = defaultState();
+	deliveredSet = /* @__PURE__ */ new Set();
+	loaded = false;
+	loading = null;
+	writeQueue = Promise.resolve();
+	constructor(options) {
+		this.stateDir = options?.stateDir ?? join(DSH_PLUGIN_HOME, "wechat");
+		this.filePath = join(this.stateDir, STATE_FILE_NAME);
+		this.now = options?.now ?? (() => Date.now());
+		this.deliveredLimit = options?.deliveredLimit ?? 512;
+		this.contextTokenTtlMs = options?.contextTokenTtlMs ?? 864e5;
+	}
+	async load() {
+		if (this.loaded) return;
+		if (this.loading) return this.loading;
+		this.loading = (async () => {
+			let raw;
+			try {
+				raw = await readFile(this.filePath, "utf8");
+			} catch (error) {
+				if (error.code === "ENOENT") {
+					this.state = defaultState();
+					this.deliveredSet = /* @__PURE__ */ new Set();
+					this.loaded = true;
+					return;
+				}
+				throw error;
+			}
+			this.state = parsePersistedState(raw);
+			if (this.state.deliveredMessageIds.length > this.deliveredLimit) this.state.deliveredMessageIds = this.state.deliveredMessageIds.slice(-this.deliveredLimit);
+			this.deliveredSet = new Set(this.state.deliveredMessageIds);
+			this.loaded = true;
+		})().finally(() => {
+			this.loading = null;
+		});
+		return this.loading;
+	}
+	async flush() {
+		await this.writeQueue;
+	}
+	persist() {
+		const snapshot = JSON.stringify(this.state, null, 2);
+		const run = this.writeQueue.then(async () => {
+			await mkdir(this.stateDir, {
+				recursive: true,
+				mode: 448
+			});
+			const tempPath = join(this.stateDir, `.tmp-${randomUUID()}-${STATE_FILE_NAME}`);
+			try {
+				await writeFile(tempPath, snapshot, {
+					encoding: "utf8",
+					mode: 384
+				});
+				await rename(tempPath, this.filePath);
+			} catch (error) {
+				await rm(tempPath, { force: true }).catch(() => void 0);
+				throw error;
+			}
+		});
+		this.writeQueue = run.then(() => void 0, () => void 0);
+		return run;
+	}
+	getAccountId() {
+		return this.state.accountId;
+	}
+	async prepareForAccount(accountId) {
+		await this.load();
+		const normalized = accountId.trim();
+		if (!normalized) return;
+		if (this.state.accountId && this.state.accountId !== normalized) {
+			this.state.cursor = "";
+			this.state.contextTokens = {};
+			this.state.typingTickets = {};
+		}
+		this.state.accountId = normalized;
+		await this.persist();
+	}
+	getCursor() {
+		return this.state.cursor;
+	}
+	async advanceCursor(nextCursor) {
+		await this.load();
+		if (!nextCursor || nextCursor === this.state.cursor) return;
+		this.state.cursor = nextCursor;
+		await this.persist();
+	}
+	async resetCursor() {
+		await this.load();
+		if (!this.state.cursor) return;
+		this.state.cursor = "";
+		await this.persist();
+	}
+	async setContextToken(userId, token, atMs = this.now()) {
+		await this.load();
+		const trimmedUser = userId.trim();
+		const trimmedToken = token.trim();
+		if (!trimmedUser || !trimmedToken) return;
+		this.state.contextTokens[trimmedUser] = {
+			token: trimmedToken,
+			updatedAtMs: atMs
+		};
+		await this.persist();
+	}
+	getContextToken(userId, nowMs = this.now()) {
+		const trimmedUser = userId.trim();
+		if (!trimmedUser) return void 0;
+		const entry = this.state.contextTokens[trimmedUser];
+		if (!entry) return void 0;
+		if (nowMs - entry.updatedAtMs >= this.contextTokenTtlMs) return void 0;
+		return entry.token;
+	}
+	getContextTokenEntry(userId) {
+		const entry = this.state.contextTokens[userId.trim()];
+		return entry ? { ...entry } : void 0;
+	}
+	async pruneExpiredContextTokens(nowMs = this.now()) {
+		await this.load();
+		const expired = [];
+		for (const [userId, entry] of Object.entries(this.state.contextTokens)) if (nowMs - entry.updatedAtMs >= this.contextTokenTtlMs) {
+			delete this.state.contextTokens[userId];
+			expired.push(userId);
+		}
+		if (expired.length > 0) await this.persist();
+		return expired;
+	}
+	getActiveContextTokens(nowMs = this.now()) {
+		const active = {};
+		for (const [userId, entry] of Object.entries(this.state.contextTokens)) if (nowMs - entry.updatedAtMs < this.contextTokenTtlMs) active[userId] = entry.token;
+		return active;
+	}
+	hasDelivered(messageId) {
+		const trimmed = messageId.trim();
+		return trimmed ? this.deliveredSet.has(trimmed) : false;
+	}
+	async markDelivered(messageId) {
+		await this.load();
+		const trimmed = messageId.trim();
+		if (!trimmed || this.deliveredSet.has(trimmed)) return false;
+		this.deliveredSet.add(trimmed);
+		this.state.deliveredMessageIds.push(trimmed);
+		while (this.state.deliveredMessageIds.length > this.deliveredLimit) {
+			const oldest = this.state.deliveredMessageIds.shift();
+			if (oldest !== void 0) this.deliveredSet.delete(oldest);
+		}
+		await this.persist();
+		return true;
+	}
+	async resetForRelogin() {
+		await this.load();
+		this.state.cursor = "";
+		this.state.typingTickets = {};
+		await this.persist();
+	}
+	async clearSessionData() {
+		await this.load();
+		this.state = {
+			cursor: "",
+			contextTokens: {},
+			typingTickets: {},
+			deliveredMessageIds: [...this.state.deliveredMessageIds]
+		};
+		await this.persist();
+	}
+	createSdkStorage(initialCredentials) {
+		let memoryCredentials = initialCredentials ? { ...initialCredentials } : void 0;
+		const extras = /* @__PURE__ */ new Map();
+		return {
+			get: async (key) => {
+				await this.load();
+				if (key === "credentials") return memoryCredentials;
+				if (key === "cursor") return this.state.cursor || void 0;
+				if (key === "context_tokens") return this.getActiveContextTokens();
+				if (key === "typing_tickets") return { ...this.state.typingTickets };
+				return extras.get(key);
+			},
+			set: async (key, value) => {
+				await this.load();
+				if (key === "credentials") {
+					memoryCredentials = value;
+					return;
+				}
+				if (key === "cursor") {
+					if (typeof value === "string") await this.advanceCursor(value);
+					return;
+				}
+				if (key === "context_tokens") {
+					if (value && typeof value === "object" && !Array.isArray(value)) {
+						const nowMs = this.now();
+						for (const [userId, token] of Object.entries(value)) {
+							if (typeof token !== "string" || !token.trim()) continue;
+							const existing = this.state.contextTokens[userId];
+							if (existing && existing.token === token) continue;
+							this.state.contextTokens[userId] = {
+								token,
+								updatedAtMs: nowMs
+							};
+						}
+						await this.persist();
+					}
+					return;
+				}
+				if (key === "typing_tickets") {
+					if (value && typeof value === "object" && !Array.isArray(value)) {
+						const nextTickets = {};
+						for (const [userId, ticket] of Object.entries(value)) if (userId.trim() && typeof ticket === "string" && ticket.trim()) nextTickets[userId] = ticket;
+						this.state.typingTickets = nextTickets;
+						await this.persist();
+					}
+					return;
+				}
+				extras.set(key, value);
+			},
+			delete: async (key) => {
+				await this.load();
+				if (key === "credentials") {
+					memoryCredentials = void 0;
+					return;
+				}
+				if (key === "cursor") {
+					await this.resetCursor();
+					return;
+				}
+				if (key === "context_tokens") {
+					if (Object.keys(this.state.contextTokens).length > 0) {
+						this.state.contextTokens = {};
+						await this.persist();
+					}
+					return;
+				}
+				if (key === "typing_tickets") {
+					if (Object.keys(this.state.typingTickets).length > 0) {
+						this.state.typingTickets = {};
+						await this.persist();
+					}
+					return;
+				}
+				extras.delete(key);
+			},
+			has: async (key) => {
+				await this.load();
+				if (key === "credentials") return memoryCredentials !== void 0;
+				if (key === "cursor") return Boolean(this.state.cursor);
+				if (key === "context_tokens") return Object.keys(this.getActiveContextTokens()).length > 0;
+				if (key === "typing_tickets") return Object.keys(this.state.typingTickets).length > 0;
+				return extras.has(key);
+			},
+			clear: async () => {
+				memoryCredentials = void 0;
+				extras.clear();
+				await this.resetForRelogin();
+			}
+		};
+	}
+};
+// src/channel/wechat/driver.ts
+const DEFAULT_ILINK_BASE_URL = "https://ilinkai.weixin.qq.com";
+const OWN_MESSAGE_ID_LIMIT = 256;
+const MAX_NON_IMAGE_ATTACHMENT_BYTES = 26214400;
+const WECHAT_CAPABILITIES = [
+	"text",
+	"quote",
+	"image_attachment",
+	"qr_bind",
+	"private_only"
+];
+function resolveBaseUrl(credentials) {
+	return credentials.domain?.trim().replace(/\/+$/, "") || DEFAULT_ILINK_BASE_URL;
+}
+function toSdkCredentials(credentials) {
+	const accountId = credentials.appId.trim();
+	return {
+		accountId,
+		token: credentials.appSecret.trim(),
+		baseUrl: resolveBaseUrl(credentials),
+		userId: accountId,
+		savedAt: (/* @__PURE__ */ new Date()).toISOString()
+	};
+}
+function sanitizeFileName(raw, fallbackExt) {
+	const base = basename(raw?.trim() || "").replace(/[^\w.\-\u4E00-\u9FA5]+/g, "_");
+	if (base && base !== "." && base !== "..") return base.slice(0, 120);
+	return `attachment${fallbackExt}`;
+}
+async function persistAttachmentFile(dir, fileName, bytes) {
+	const shaPrefix = createHash("sha256").update(bytes).digest("hex").slice(0, 12);
+	const ext = extname(fileName);
+	const safeName = `${(ext ? fileName.slice(0, -ext.length) : fileName).slice(0, 64)}-${shaPrefix}${ext}`;
+	await mkdir(dir, { recursive: true });
+	const targetPath = join(dir, safeName);
+	if (existsSync(targetPath)) return targetPath;
+	const tempPath = join(dir, `.tmp-${randomUUID()}-${safeName}`);
+	try {
+		await writeFile(tempPath, bytes);
+		await rename(tempPath, targetPath);
+	} catch (error) {
+		await rm(tempPath, { force: true }).catch(() => void 0);
+		if (existsSync(targetPath)) return targetPath;
+		throw error;
+	}
+	return targetPath;
+}
+function formatOutboundText(request) {
+	if (request.kind === "approval" && request.approval) return `${request.approval.title ? `建单确认：${request.approval.title}` : "建单确认"}${request.approval.summary ? `\n${request.approval.summary}` : ""}\n${request.text}\n（直接回复「允许」或「忽略」）`;
+	return request.text;
+}
+function formatWechatSendError(error) {
+	if (error instanceof NoContextError) return /* @__PURE__ */ new Error(`wechat_context_token_missing: 缺少用户 ${error.userId} 的会话上下文，请先在微信向机器人发一条消息`);
+	if (error instanceof ApiError$1) {
+		if (error.isSessionExpired) return /* @__PURE__ */ new Error("wechat_session_expired: 微信登录态已过期（ret=-14），请重新扫码登录");
+		if (error.isSendRejected) return /* @__PURE__ */ new Error("wechat_send_rejected: 微信拒绝发送（ret=-2），可能超过 24 小时回复窗口或触发主动发送频率限制，请先在微信发一条消息");
+	}
+	return error instanceof Error ? error : new Error(String(error));
+}
+function isWechatSessionExpiredError(error) {
+	if (error instanceof ApiError$1 && error.isSessionExpired) return true;
+	const message = error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+	return message.includes("wechat_session_expired") || message.includes("ret=-14") || message.includes("errcode=-14");
+}
+function isWechatGoneError(_error) {
+	return false;
+}
+function createWechatDriver(options) {
+	const stateStore = new WechatStateStore({
+		stateDir: options?.stateDir,
+		now: options?.now,
+		contextTokenTtlMs: options?.contextTokenTtlMs
+	});
+	const uploadDir = options?.uploadDir ?? join(DSH_PLUGIN_HOME, "uploads", "wechat");
+	const logger = createLogger({ level: "silent" });
+	const downloader = new MediaDownloader(void 0, logger, options?.fetch);
+	const ownMessageIds = /* @__PURE__ */ new Set();
+	let activeRuntime = null;
+	function addOwnMessageId(id) {
+		const trimmed = id?.trim();
+		if (!trimmed || ownMessageIds.has(trimmed)) return;
+		ownMessageIds.add(trimmed);
+		while (ownMessageIds.size > OWN_MESSAGE_ID_LIMIT) {
+			const oldest = ownMessageIds.keys().next().value;
+			if (oldest === void 0) break;
+			ownMessageIds.delete(oldest);
+		}
+	}
+	async function createAuthenticatedBot(credentials, signal) {
+		await stateStore.load();
+		const sdkCreds = toSdkCredentials(credentials);
+		const bot = new WeChatBot({
+			storage: stateStore.createSdkStorage(sdkCreds),
+			autoRelogin: false,
+			logLevel: "silent",
+			baseUrl: sdkCreds.baseUrl,
+			botAgent: "dsh-supermesh/1.0",
+			...signal ? { signal } : {},
+			...options?.fetch ? { fetch: options.fetch } : {}
+		});
+		await bot.login();
+		return bot;
+	}
+	async function resolveBotForSend(credentials, signal) {
+		const accountId = credentials.appId.trim();
+		const token = credentials.appSecret.trim();
+		const baseUrl = resolveBaseUrl(credentials);
+		if (activeRuntime && activeRuntime.accountId === accountId && activeRuntime.token === token && activeRuntime.baseUrl === baseUrl) return activeRuntime.bot;
+		const bot = await createAuthenticatedBot(credentials, signal);
+		await bot.contextStore?.load();
+		return bot;
+	}
+	async function landNonImageAttachments(attachments, signal) {
+		if (!attachments?.length) return [];
+		const lines = [];
+		for (const attachment of attachments) {
+			if (attachment.kind === "image") continue;
+			signal?.throwIfAborted();
+			const descriptor = decodeWechatMediaKey(attachment.fileKey);
+			if (!descriptor) continue;
+			if (attachment.size !== void 0 && attachment.size > MAX_NON_IMAGE_ATTACHMENT_BYTES) continue;
+			try {
+				const bytes = await downloader.download(descriptor.media, descriptor.aeskey);
+				if (bytes.byteLength === 0 || bytes.byteLength > MAX_NON_IMAGE_ATTACHMENT_BYTES) continue;
+				const fallbackExt = attachment.kind === "audio" ? ".silk" : attachment.kind === "video" ? ".mp4" : ".bin";
+				const fileName = sanitizeFileName(attachment.fileName, fallbackExt);
+				const localPath = await persistAttachmentFile(uploadDir, fileName, bytes);
+				const label = attachment.kind === "audio" ? "语音附件" : attachment.kind === "video" ? "视频附件" : "文件附件";
+				lines.push(`[${label}: ${localPath}]`);
+			} catch (error) {
+				if (signal?.aborted) throw error;
+			}
+		}
+		return lines;
+	}
+	async function sendTextWithBot(bot, request, signal) {
+		signal?.throwIfAborted();
+		await stateStore.load();
+		if (!stateStore.getContextToken(request.chatId)) {
+			if (stateStore.getContextTokenEntry(request.chatId)) throw new Error("wechat_context_token_expired: 微信回复窗口（24 小时）已过期，请先在微信中向机器人发送一条消息");
+			throw new Error(`wechat_context_token_missing: 缺少用户 ${request.chatId} 的会话上下文，请先在微信向机器人发一条消息`);
+		}
+		const text = formatOutboundText(request);
+		try {
+			const remoteId = (await bot.send(request.chatId, text)).messageId?.trim() || `wechat:${randomUUID()}`;
+			addOwnMessageId(remoteId);
+			bot.stopTyping(request.chatId).catch(() => void 0);
+			return { remoteId };
+		} catch (error) {
+			if (isWechatSessionExpiredError(error)) activeRuntime?.markSessionExpired();
+			throw formatWechatSendError(error);
+		}
+	}
+	return {
+		id: "wechat",
+		name: "微信",
+		capabilities: WECHAT_CAPABILITIES,
+		stateStore,
+		async probe(credentials) {
+			const accountId = credentials.appId?.trim();
+			const token = credentials.appSecret?.trim();
+			if (!accountId || !token) throw new Error("WeChat bot accountId and token are required");
+			const baseUrl = resolveBaseUrl(credentials);
+			let parsed;
+			try {
+				parsed = new URL(baseUrl);
+			} catch {
+				throw new Error("Invalid WeChat iLink base URL");
+			}
+			if (parsed.protocol !== "https:" && parsed.hostname !== "127.0.0.1" && parsed.hostname !== "localhost") throw new Error("WeChat iLink base URL must use HTTPS");
+			return {
+				botId: accountId,
+				botName: "微信 ClawBot"
+			};
+		},
+		async connect(credentials, hooks, signal) {
+			signal?.throwIfAborted();
+			const accountId = credentials.appId.trim();
+			const token = credentials.appSecret.trim();
+			if (!accountId || !token) throw new Error("WeChat bot accountId and token are required");
+			await stateStore.prepareForAccount(accountId);
+			const lifecycleController = new AbortController();
+			let stopped = false;
+			const baseUrl = resolveBaseUrl(credentials);
+			const sdkCreds = toSdkCredentials(credentials);
+			let statusState = {
+				status: "connecting",
+				botId: accountId,
+				botName: "微信 ClawBot",
+				lastError: null
+			};
+			const emitStatus = (patch) => {
+				statusState = {
+					...statusState,
+					...patch
+				};
+				hooks.onStatusChange({ ...statusState });
+			};
+			const bot = new WeChatBot({
+				storage: stateStore.createSdkStorage(sdkCreds),
+				autoRelogin: false,
+				logLevel: "silent",
+				baseUrl,
+				signal: lifecycleController.signal,
+				botAgent: "dsh-supermesh/1.0",
+				...options?.fetch ? { fetch: options.fetch } : {}
+			});
+			await bot.login();
+			const markSessionExpired = () => {
+				if (stopped) return;
+				stateStore.resetForRelogin().catch(() => void 0);
+				emitStatus({
+					status: "error",
+					lastError: "微信登录态已过期（ret=-14），请重新扫码登录"
+				});
+				bot.stop();
+			};
+			bot.onMessage(async (incoming) => {
+				if (stopped) return;
+				if (incoming.userId && incoming._contextToken) await stateStore.setContextToken(incoming.userId, incoming._contextToken);
+				const normalized = normalizeWechatMessage(incoming, {
+					ownMessageIds,
+					botAccountId: accountId
+				});
+				if (!normalized) return;
+				if (stateStore.hasDelivered(normalized.messageId)) return;
+				bot.sendTyping(incoming.userId).catch(() => void 0);
+				const extraAttachmentLines = await landNonImageAttachments(normalized.attachments, lifecycleController.signal);
+				const enrichedMessage = extraAttachmentLines.length > 0 ? {
+					...normalized,
+					text: [normalized.text, ...extraAttachmentLines].filter(Boolean).join("\n")
+				} : normalized;
+				await hooks.onMessage(enrichedMessage);
+				await stateStore.markDelivered(normalized.messageId);
+			});
+			let resolveStarted = null;
+			let rejectStarted = null;
+			const startedPromise = new Promise((resolve, reject) => {
+				resolveStarted = resolve;
+				rejectStarted = reject;
+			});
+			bot.on("poll:start", () => {
+				if (stopped) return;
+				emitStatus({
+					status: "connected",
+					botId: accountId,
+					botName: statusState.botName ?? "微信 ClawBot",
+					lastConnectedAt: (/* @__PURE__ */ new Date()).toISOString(),
+					lastError: null
+				});
+				resolveStarted?.();
+				resolveStarted = null;
+				rejectStarted = null;
+			});
+			bot.on("poll:success", () => {
+				if (stopped) return;
+				if (statusState.status !== "connected" || statusState.lastError) emitStatus({
+					status: "connected",
+					lastConnectedAt: (/* @__PURE__ */ new Date()).toISOString(),
+					lastError: null
+				});
+			});
+			bot.on("session:expired", () => {
+				markSessionExpired();
+			});
+			bot.on("error", (error) => {
+				if (stopped) return;
+				const message = error instanceof Error ? error.message : String(error);
+				if (isWechatSessionExpiredError(error)) {
+					markSessionExpired();
+					return;
+				}
+				emitStatus({
+					status: statusState.status === "connected" ? "connecting" : statusState.status,
+					lastError: message
+				});
+			});
+			const onExternalAbort = () => {
+				lifecycleController.abort(signal?.reason);
+				rejectStarted?.(signal?.reason instanceof Error ? signal.reason : /* @__PURE__ */ new Error("WeChat bot connection aborted"));
+				resolveStarted = null;
+				rejectStarted = null;
+			};
+			signal?.addEventListener("abort", onExternalAbort, { once: true });
+			const runPromise = bot.start();
+			runPromise.catch((error) => {
+				if (stopped) return;
+				const err = error instanceof Error ? error : new Error(String(error));
+				if (rejectStarted) {
+					rejectStarted(err);
+					resolveStarted = null;
+					rejectStarted = null;
+					return;
+				}
+				emitStatus({
+					status: "error",
+					lastError: err.message
+				});
+			});
+			const stopBot = async () => {
+				if (stopped) return;
+				stopped = true;
+				signal?.removeEventListener("abort", onExternalAbort);
+				if (activeRuntime?.bot === bot) activeRuntime = null;
+				lifecycleController.abort();
+				bot.stop();
+				await runPromise.catch(() => void 0);
+				await stateStore.flush().catch(() => void 0);
+				emitStatus({ status: "disconnected" });
+			};
+			try {
+				await startedPromise;
+			} catch (error) {
+				await stopBot();
+				throw error;
+			}
+			activeRuntime = {
+				accountId,
+				token,
+				baseUrl,
+				bot,
+				markSessionExpired
+			};
+			return {
+				stop: stopBot,
+				status: () => ({ ...statusState }),
+				send: (request, sendSignal) => sendTextWithBot(bot, request, sendSignal)
+			};
+		},
+		async send(request, credentials, signal) {
+			return sendTextWithBot(await resolveBotForSend(credentials, signal), request, signal);
+		},
+		async downloadAttachment(attachment, _credentials, signal) {
+			signal?.throwIfAborted();
+			const descriptor = decodeWechatMediaKey(attachment.fileKey);
+			if (!descriptor) throw new Error("wechat_attachment_descriptor_missing");
+			const buffer = await downloader.download(descriptor.media, descriptor.aeskey);
+			return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+		},
+		async uploadMedia(uploadOptions, credentials, signal) {
+			signal?.throwIfAborted();
+			return (await resolveBotForSend(credentials, signal)).upload(uploadOptions);
+		},
+		async sendMedia(userId, content, credentials, signal) {
+			signal?.throwIfAborted();
+			await stateStore.load();
+			if (!stateStore.getContextToken(userId)) throw new Error("wechat_context_token_expired: 微信回复窗口（24 小时）已过期或缺少上下文");
+			const bot = await resolveBotForSend(credentials, signal);
+			try {
+				const remoteId = (await bot.send(userId, content)).messageId?.trim() || `wechat:${randomUUID()}`;
+				addOwnMessageId(remoteId);
+				return { remoteId };
+			} catch (error) {
+				if (isWechatSessionExpiredError(error)) activeRuntime?.markSessionExpired();
+				throw formatWechatSendError(error);
+			}
+		},
+		isGoneError: isWechatGoneError,
+		resolveThreadRef(message) {
+			return {
+				refId: `dm:${message.senderId}`,
+				...message.chatTitle ? { title: message.chatTitle } : {},
+				...message.url ? { url: message.url } : {}
+			};
+		}
+	};
+}
+const wechatDriver = createWechatDriver();
+// src/channel/wechat/qr-bind.ts
+async function renderWechatQrSvgDataUrl(url) {
+	const trimmed = url.trim();
+	if (!trimmed) throw new Error("QR URL must not be empty");
+	const svg = await toString(trimmed, {
+		type: "svg",
+		margin: 1,
+		width: 240
+	});
+	if (typeof svg !== "string" || !svg.trimStart().startsWith("<svg")) throw new Error("Failed to render QR SVG");
+	return `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`;
+}
+function startWechatQrBind(callbacks, options) {
+	const controller = new AbortController();
+	let cancelled = false;
+	let qrSeq = 0;
+	const cancel = () => {
+		if (cancelled) return;
+		cancelled = true;
+		controller.abort();
+	};
+	const externalSignal = options?.signal;
+	if (externalSignal?.aborted) {
+		cancelled = true;
+		return cancel;
+	}
+	const onExternalAbort = () => {
+		cancel();
+	};
+	externalSignal?.addEventListener("abort", onExternalAbort, { once: true });
+	const bot = new WeChatBot({
+		storage: new MemoryStorage(),
+		autoRelogin: false,
+		logLevel: "silent",
+		signal: controller.signal,
+		botAgent: "dsh-supermesh/1.0",
+		...options?.baseUrl ? { baseUrl: options.baseUrl } : {},
+		...options?.fetch ? { fetch: options.fetch } : {}
+	});
+	bot.login({
+		force: true,
+		callbacks: {
+			onQrUrl: async (qrUrl) => {
+				if (cancelled) return;
+				const seq = ++qrSeq;
+				const qrCodeDataUrl = await renderWechatQrSvgDataUrl(qrUrl);
+				if (cancelled || seq !== qrSeq) return;
+				callbacks.onQr({
+					qrUrl,
+					qrCodeDataUrl
+				});
+			},
+			onScanned: () => {
+				if (cancelled) return;
+				callbacks.onScanned?.();
+			},
+			onExpired: () => {
+				if (cancelled) return;
+				callbacks.onExpired?.();
+			},
+			onVerifyCode: () => {
+				throw new Error("wechat_verify_code_required");
+			}
+		}
+	}).then((creds) => {
+		externalSignal?.removeEventListener("abort", onExternalAbort);
+		if (cancelled) return;
+		callbacks.onSuccess(creds);
+	}).catch((error) => {
+		externalSignal?.removeEventListener("abort", onExternalAbort);
+		if (cancelled) return;
+		const err = error instanceof Error ? error : new Error(String(error));
+		if (err.message.toLowerCase().includes("expired")) {
+			callbacks.onFailure(/* @__PURE__ */ new Error("qr_expired"));
+			return;
+		}
+		callbacks.onFailure(err);
+	});
+	return () => {
+		externalSignal?.removeEventListener("abort", onExternalAbort);
+		cancel();
+		bot.stop();
+	};
+}
 // src/utils/git-identity.ts
 /**
 * 平台按邮箱归属提交，名字只影响显示。用账号的 noreply 地址才能让 bot 的提交记在 bot 名下。
@@ -4815,6 +5758,10 @@ const presets$1 = [
 	{
 		id: "qq",
 		name: "QQ"
+	},
+	{
+		id: "wechat",
+		name: "微信"
 	}
 ];
 let writing$1 = Promise.resolve();
@@ -4967,12 +5914,14 @@ function dropOf(row) {
 		return null;
 	}
 	if (!value || typeof value !== "object" || Array.isArray(value) || !("reason" in value) || !("actor" in value) || !("at" in value)) return null;
-	const { reason, actor, at } = value;
-	return typeof reason === "string" && typeof actor === "string" && typeof at === "string" ? {
+	const { reason, actor, senderId, at } = value;
+	if (typeof reason !== "string" || typeof actor !== "string" || typeof at !== "string") return null;
+	return {
 		reason,
 		actor,
+		...typeof senderId === "string" && senderId.trim() ? { senderId: senderId.trim() } : {},
 		at
-	} : null;
+	};
 }
 // src/service/chat.ts
 const AUTH_RETENTION_MS = 6e5;
@@ -4987,6 +5936,7 @@ function ensureBooted() {
 	if (booted) return;
 	registerChatDriver(feishuDriver);
 	registerChatDriver(qqDriver);
+	registerChatDriver(wechatDriver);
 	for (const driver of listChatDrivers()) if (!instances.has(driver.id)) instances.set(driver.id, buildChannelInstance(driver));
 	booted = true;
 }
@@ -4994,6 +5944,10 @@ function credentialKeys(id) {
 	if (id === "feishu") return {
 		appId: credentialRef("SUPERMESH_FEISHU_APP_ID"),
 		appSecret: credentialRef("SUPERMESH_FEISHU_APP_SECRET")
+	};
+	if (id === "wechat") return {
+		appId: credentialRef("SUPERMESH_WECHAT_ACCOUNT_ID"),
+		appSecret: credentialRef("SUPERMESH_WECHAT_BOT_TOKEN")
 	};
 	return {
 		appId: credentialRef("SUPERMESH_QQ_APP_ID"),
@@ -5268,7 +6222,7 @@ async function buildChannelOverviewAndRooms(id, nowMs) {
 	const connectionStatus = instances.get(id)?.connectionStatus().status ?? "disconnected";
 	const overview = {
 		channelId: id,
-		name: row?.name ?? driver?.name ?? (id === "feishu" ? "飞书" : "QQ"),
+		name: row?.name ?? driver?.name ?? (id === "feishu" ? "飞书" : id === "qq" ? "QQ" : "微信"),
 		enabled: channelEnabled,
 		connectionStatus,
 		observerEnabled: config.observer.enabled,
@@ -5561,6 +6515,31 @@ const chat = defineService({
 	async loadConfig(id) {
 		return loadStoredConfig(id);
 	},
+	async listMembers(id) {
+		ensureBooted();
+		if (!isChatChannelId(id) || isPrivateChatChannel(id)) throw new TypeError("channel_unsupported");
+		const [config, rawMembers, metas] = await Promise.all([
+			loadStoredConfig(id),
+			readChatKnownMembers(id),
+			listChatRoomMetas(id)
+		]);
+		const groupNames = /* @__PURE__ */ new Map();
+		for (const group of config.groups) if (group.name?.trim()) groupNames.set(group.chatId, group.name.trim());
+		const metaTitles = /* @__PURE__ */ new Map();
+		for (const meta of metas) if (meta.title?.trim()) metaTitles.set(meta.chatId, meta.title.trim());
+		return {
+			channelId: id,
+			members: rawMembers.map((item) => {
+				const chatTitle = groupNames.get(item.chatId) || metaTitles.get(item.chatId) || item.chatTitle;
+				const boundAccount = resolveBoundAccount(config, item.senderId);
+				return {
+					...item,
+					...chatTitle ? { chatTitle } : {},
+					...boundAccount ? { boundAccount } : {}
+				};
+			})
+		};
+	},
 	async getObserverRules(query, legacyChatId) {
 		ensureBooted();
 		const normalized = typeof query === "string" ? {
@@ -5578,10 +6557,11 @@ const chat = defineService({
 			channelId: normalized.channelId,
 			chatId: normalized.chatId
 		});
+		if (resolved.channelId && isPrivateChatChannel(resolved.channelId)) throw new TypeError("channel_unsupported");
 		const runLimit = Math.max(1, Math.min(50, Math.trunc(normalized.runLimit ?? 10)));
 		const includeRuns = normalized.includeRuns !== false;
 		const nowMs = Date.now();
-		const ids = resolved.channelId ? [resolved.channelId] : listChatChannelIds();
+		const ids = resolved.channelId ? [resolved.channelId] : listCollaborativeChatChannelIds();
 		return {
 			channels: await Promise.all(ids.map((id) => buildChannelObserverSummary(id, {
 				targetChatId: resolved.chatId,
@@ -5636,7 +6616,7 @@ const chat = defineService({
 			chatId: input.chatId,
 			scope: input.scope
 		});
-		if (!resolved.channelId) throw new TypeError("channel_unsupported");
+		if (!resolved.channelId || isPrivateChatChannel(resolved.channelId)) throw new TypeError("channel_unsupported");
 		const targetChannelId = resolved.channelId;
 		const targetChatId = resolved.chatId;
 		const notes = [];
@@ -5759,9 +6739,9 @@ const chat = defineService({
 	},
 	async listRooms(query) {
 		ensureBooted();
-		if (query?.channelId !== void 0 && !isChatChannelId(query.channelId)) throw new TypeError("channel_unsupported");
+		if (query?.channelId !== void 0 && (!isChatChannelId(query.channelId) || isPrivateChatChannel(query.channelId))) throw new TypeError("channel_unsupported");
 		const nowMs = Date.now();
-		const channelIds = query?.channelId ? [query.channelId] : listChatChannelIds();
+		const channelIds = query?.channelId ? [query.channelId] : listCollaborativeChatChannelIds();
 		const perChannel = await Promise.all(channelIds.map((id) => buildChannelOverviewAndRooms(id, nowMs)));
 		const channels = perChannel.map((item) => item.overview);
 		let rooms = perChannel.flatMap((item) => item.rooms);
@@ -5849,11 +6829,13 @@ const chat = defineService({
 		const allMessages = archived.map((msg, index) => {
 			const dismissed = dismissedByIndex.get(index);
 			const notifyRun = notifiedByIndex.get(index);
+			const isDirect = Boolean(msg.mentionedBot || msg.scope === "direct" || scope === "direct");
 			let status;
 			if (msg.isBot) status = "bot";
 			else if (bufferedIds.has(msg.messageId)) status = "buffered";
-			else if (msg.mentionedBot || msg.triggerId && !notifyRun) status = "direct";
+			else if (isDirect) status = "direct";
 			else if (notifyRun) status = "notified";
+			else if (msg.triggerId) status = "followed";
 			else if (dismissed) status = "dismissed";
 			else status = "archived";
 			if (status === "dismissed") dismissedCount += 1;
@@ -5945,7 +6927,7 @@ const chat = defineService({
 	},
 	async triggerRoomObserver(channelId, chatId, signal) {
 		ensureBooted();
-		if (!isChatChannelId(channelId)) throw new TypeError("channel_unsupported");
+		if (!isChatChannelId(channelId) || isPrivateChatChannel(channelId)) throw new TypeError("channel_unsupported");
 		const instance = instances.get(channelId);
 		if (!instance) throw new TypeError("channel_unsupported");
 		return instance.triggerManualObserver(chatId, signal);
@@ -6104,11 +7086,12 @@ const chat = defineService({
 			}).catch(() => void 0);
 			throw new Error("channel_credentials_delete_failed");
 		}
+		if (id === "wechat") await wechatDriver.stateStore.clearSessionData().catch(() => void 0);
 		return (await channel.list()).find((item) => item.kind === id);
 	},
 	async startAuth(id) {
 		ensureBooted();
-		if (id !== "qq") throw new TypeError("channel_unsupported");
+		if (id !== "qq" && id !== "wechat") throw new TypeError("channel_unsupported");
 		const existing = activeAuthByChannel.get(id);
 		if (existing) cancelAuthSession(existing);
 		pruneAuthSessions();
@@ -6118,7 +7101,7 @@ const chat = defineService({
 				id: randomUUID(),
 				channelId: id,
 				status: "pending",
-				output: "Generating QQ Bot QR code..."
+				output: id === "wechat" ? "正在生成微信扫码登录二维码…" : "Generating QQ Bot QR code..."
 			},
 			controller: new AbortController()
 		};
@@ -6135,7 +7118,95 @@ const chat = defineService({
 			disposeEffect();
 			settleFirstEvent?.();
 		};
-		session.stopQr = startQqQrBind({
+		if (id === "wechat") session.stopQr = startWechatQrBind({
+			onQr: ({ qrUrl, qrCodeDataUrl }) => {
+				if (session.controller.signal.aborted || session.view.status !== "pending") return;
+				session.view = {
+					...session.view,
+					qrUrl,
+					qrCodeDataUrl,
+					qrStatus: "wait",
+					output: "请使用微信扫描二维码登录。"
+				};
+				settleFirstEvent?.();
+			},
+			onScanned: () => {
+				if (session.controller.signal.aborted || session.view.status !== "pending") return;
+				session.view = {
+					...session.view,
+					qrStatus: "scanned",
+					output: "已扫码，请在手机微信中确认登录。"
+				};
+				settleFirstEvent?.();
+			},
+			onExpired: () => {
+				if (session.controller.signal.aborted || session.view.status !== "pending") return;
+				session.view = {
+					...session.view,
+					qrStatus: "wait",
+					output: "二维码已过期，正在刷新二维码…"
+				};
+			},
+			onSuccess: (creds) => {
+				if (session.controller.signal.aborted) return;
+				(async () => {
+					try {
+						const accountId = creds.accountId.trim();
+						const token = creds.token.trim();
+						const host = normalizeOptionalHost("wechat", creds.baseUrl, null);
+						await storeCredentialPair("wechat", accountId, token);
+						await wechatDriver.stateStore.resetForRelogin().catch(() => void 0);
+						const instance = instances.get("wechat");
+						const profile = await instance.driver.probe({
+							appId: accountId,
+							appSecret: token,
+							...host ? { domain: host } : {}
+						}, AbortSignal.timeout(15e3)).catch(() => ({
+							botId: accountId,
+							botName: "微信 ClawBot",
+							botAvatar: null
+						}));
+						await db.channel.saveConfiguration("wechat", "微信", host, true, {
+							commitName: "",
+							commitEmail: "",
+							providerId: profile.botId
+						}, {
+							name: profile.botName,
+							avatar: profile.botAvatar ?? null,
+							providerId: profile.botId
+						});
+						await instance.reconcile().catch(() => void 0);
+						session.view = {
+							...session.view,
+							status: "succeeded",
+							output: "微信已登录并连接。",
+							account: { login: profile.botName }
+						};
+					} catch (error) {
+						const message = error instanceof Error ? error.message : "qr_save_failed";
+						session.view = {
+							...session.view,
+							status: "failed",
+							error: message,
+							output: `微信登录保存失败：${message}`
+						};
+					} finally {
+						finishSession();
+					}
+				})();
+			},
+			onFailure: (error) => {
+				if (session.controller.signal.aborted || session.view.status !== "pending") return;
+				session.view = {
+					...session.view,
+					status: "failed",
+					error: error.message || "qr_bind_failed",
+					output: error.message === "qr_expired" ? "二维码多次过期，请重新生成二维码。" : error.message || "微信扫码登录失败。"
+				};
+				finishSession();
+			}
+		}, { signal: session.controller.signal });
+		else session.stopQr = startQqQrBind({
 			onQr: ({ qrUrl, qrCodeDataUrl }) => {
 				if (session.controller.signal.aborted || session.view.status !== "pending") return;
 				session.view = {
@@ -6532,11 +7603,14 @@ const courier = defineService({
 					reason: "retry_pending"
 				};
 				for (const previous of await db.inbox.listOutgoing()) {
-					if (previous.id === row.id || previous.seq >= row.seq || previous.ticketId !== row.ticketId || previous.status === "done") continue;
-					if ((previous.threadId ?? (previous.triggerId ? (await db.trigger.findById(previous.triggerId))?.threadId : void 0)) === thread.id && !await courier.state(port.channel, scope, `comment:${previous.id}`)) return {
-						ok: false,
-						reason: "earlier_delivery_pending"
-					};
+					if (previous.id === row.id || previous.seq >= row.seq || previous.ticketId !== row.ticketId || previous.status !== "pending" || previous.deliveryError !== "publishing") continue;
+					if ((previous.threadId ?? (previous.triggerId ? (await db.trigger.findById(previous.triggerId))?.threadId : void 0)) === thread.id && !await courier.state(port.channel, scope, `comment:${previous.id}`)) {
+						await courier.blocked(row, "earlier_delivery_pending");
+						return {
+							ok: false,
+							reason: "earlier_delivery_pending"
+						};
+					}
 				}
 				const existing = (await port.comments(target, signal)).filter((comment) => port.authorId(comment) === environment.providerId && port.body(comment).includes(marker));
 				if (existing.length > 1) throw new ChannelError("ambiguous_delivery");
@@ -6624,6 +7698,23 @@ const courier = defineService({
 				if (publishing.get(key) === barrier) publishing.delete(key);
 			}
 		});
+	},
+	/**
+	* 被同话题更早的在途回复挡住：记一次失败，到上限就 stall 并通知编排。
+	*
+	* 排队保护自己不能静默：排在前面那条一旦永远送不出去，后面的回复必须让编排知道没到，
+	* 否则工具早就回过 queued，人却一直等一条永远不来的消息。
+	*/
+	async blocked(row, reason) {
+		if (row.status !== "pending") return;
+		const settings = await setting.load();
+		const attempts = row.deliveryAttempts + 1;
+		if (attempts >= settings.deliveryMaxAttempts) {
+			await courier.stall(row, reason);
+			return;
+		}
+		const seconds = Math.min(2 ** attempts, settings.deliveryRetryCeilingSeconds);
+		await db.inbox.recordDeliveryFailure(row.id, reason, new Date(Date.now() + seconds * 1e3).toISOString());
 	},
 	/**
 	* 一条对外回复彻底送不出去：标成 stalled，并告诉它的编排。
@@ -6803,18 +7894,46 @@ async function ownAccount(trigger) {
 	const name = (trigger.actorName ?? "").toLowerCase();
 	return name !== "" && (await db.channelAccount.findByChannel(trigger.channelId)).some((account) => account.role === "bot" && account.name.toLowerCase() === name);
 }
+async function resolveChatTriggerAuthority(trigger, thread) {
+	if (!isChatChannelId(trigger.channelId)) return null;
+	const resolvedThread = thread ?? await db.thread.findById(trigger.threadId);
+	const [meta, config, settings] = await Promise.all([
+		courier.state(trigger.channelId, "trigger_meta", trigger.id),
+		chat.loadConfig(trigger.channelId).catch(() => normalizeChatConfig(null)),
+		setting.load().catch(() => ({ administrators: [] }))
+	]);
+	const extracted = resolvedThread ? extractChatScopeAndId(trigger.channelId, resolvedThread.refId) : extractChatScopeAndId(trigger.channelId, trigger.threadId);
+	const scope = meta?.scope ?? extracted.scope;
+	const chatId = meta?.chatId ?? extracted.chatId;
+	const senderId = meta?.senderId || trigger.actorName || "";
+	if (isPrivateChatChannel(trigger.channelId)) return {
+		role: "admin",
+		canDispatch: true,
+		scope: "direct",
+		chatId,
+		senderId
+	};
+	const decision = checkUserAccess(config, senderId, settings.administrators);
+	return {
+		role: decision.isAdmin ? "admin" : "member",
+		canDispatch: decision.isAdmin,
+		scope,
+		chatId,
+		senderId,
+		...decision.account ? { account: decision.account } : {}
+	};
+}
 /** 按触发自身的点名事实和话题订阅判强度；订阅状态每次现查，票可能在建票之后才挂上。 */
 async function triggerStrength(trigger) {
 	const thread = await db.thread.findById(trigger.threadId);
 	if (isChatChannelId(trigger.channelId)) {
-		const [meta, config, followers, self] = await Promise.all([
-			courier.state(trigger.channelId, "trigger_meta", trigger.id),
-			chat.loadConfig(trigger.channelId).catch(() => normalizeChatConfig(null)),
+		const [authority, followers, self] = await Promise.all([
+			resolveChatTriggerAuthority(trigger, thread ?? void 0),
 			db.ticketThread.listFollowers(trigger.threadId),
 			ownAccount(trigger)
 		]);
 		const subscribed = trigger.ref !== "passive_batch" && followers.some((row) => !CLOSED_TICKET_STATUS.has(row.status));
-		const chatAdmin = isApprovalAllowed(config, meta?.senderId || trigger.actorName || "");
+		const chatAdmin = authority?.canDispatch ?? false;
 		return triggerStrengthOf({
 			self,
 			kind: trigger.kind,
@@ -6922,6 +8041,7 @@ function parseRepositoryRemote(value, gitlabHost = "https://gitlab.com") {
 // src/service/inbox.ts
 const MAX_TRACKED_EXPLICIT_TRIGGERS = 256;
 const MAX_HIGHLIGHTED_PASSIVE_PROPOSALS = 3;
+const MAX_CHAT_CONTEXT_TEXT_LENGTH = 300;
 const remindedExplicitChatTriggers = /* @__PURE__ */ new Set();
 let stopped$3 = false;
 function rememberBounded(set, id) {
@@ -6936,6 +8056,7 @@ function rememberBounded(set, id) {
 const inbox = defineService({
 	notify: singlet((agent) => `inbox:notify:${agent.session.id}`, async (agent) => {
 		if (agent.status !== "idle") return;
+		if (!(await setting.load()).inboxPush) return;
 		const mailbox = await inbox.peek(agent.session.id);
 		if (!mailbox) return;
 		const revision = mailbox.messages.map((message) => [message.id, message.escalations]).sort().map((parts) => parts.join(":")).join("|");
@@ -7017,16 +8138,61 @@ const inbox = defineService({
 		if (!scope) return null;
 		const rows = await db.inbox.listScoped(scope);
 		const triggers = /* @__PURE__ */ new Map();
+		const chatContexts = /* @__PURE__ */ new Map();
+		const chatConfigCache = /* @__PURE__ */ new Map();
+		const chatArchiveCache = /* @__PURE__ */ new Map();
 		const passiveTriggerIds = /* @__PURE__ */ new Set();
 		for (const triggerId of new Set(rows.map((message) => message.triggerId).filter(Boolean))) {
 			const trigger = await db.trigger.findById(triggerId);
 			if (trigger) {
-				triggers.set(triggerId, {
+				const strength = await triggerStrength(trigger);
+				if (isChatChannelId(trigger.channelId)) {
+					const authority = await resolveChatTriggerAuthority(trigger);
+					triggers.set(triggerId, {
+						kind: trigger.kind,
+						actorName: trigger.actorName,
+						human: Boolean(trigger.human),
+						mentioned: Boolean(trigger.mentioned),
+						strength,
+						...authority ? {
+							senderRole: authority.role,
+							canDispatch: authority.canDispatch,
+							scope: authority.scope
+						} : {}
+					});
+					if (authority) {
+						let channelConfig = chatConfigCache.get(trigger.channelId);
+						if (!channelConfig) {
+							channelConfig = await chat.loadConfig(trigger.channelId).catch(() => normalizeChatConfig(null));
+							chatConfigCache.set(trigger.channelId, channelConfig);
+						}
+						const archiveKey = `${trigger.channelId}:${authority.chatId}`;
+						let archive = chatArchiveCache.get(archiveKey);
+						if (!archive) {
+							archive = await readChatArchive(trigger.channelId, authority.chatId).catch(() => []);
+							chatArchiveCache.set(archiveKey, archive);
+						}
+						const recentMessages = archive.filter((item) => item.triggerId !== trigger.id && item.messageId !== trigger.ref && item.text.trim().length > 0).slice(-8).map((item) => ({
+							senderName: item.senderName || item.senderId || (item.isBot ? "bot" : "user"),
+							isBot: Boolean(item.isBot),
+							text: item.text.replace(/\s+/g, " ").trim().slice(0, MAX_CHAT_CONTEXT_TEXT_LENGTH),
+							createdAt: item.createdAt
+						}));
+						chatContexts.set(triggerId, {
+							channel: trigger.channelId,
+							scope: authority.scope,
+							chatId: authority.chatId,
+							recentMessages,
+							...channelConfig.chatPersona ? { persona: channelConfig.chatPersona } : {},
+							...trigger.channelId === "qq" ? { replyBudgetHint: "QQ 官方单条消息 5 分钟内最多回复 4 条，请发纯文本短句，避免刷屏与 Markdown" } : {}
+						});
+					}
+				} else triggers.set(triggerId, {
 					kind: trigger.kind,
 					actorName: trigger.actorName,
 					human: Boolean(trigger.human),
 					mentioned: Boolean(trigger.mentioned),
-					strength: await triggerStrength(trigger)
+					strength
 				});
 				if (trigger.ref === "passive_batch") passiveTriggerIds.add(triggerId);
 			}
@@ -7055,7 +8221,8 @@ const inbox = defineService({
 		const enriched = rows.map((message) => ({
 			...message,
 			...message.triggerId && triggers.has(message.triggerId) ? { trigger: triggers.get(message.triggerId) } : {},
-			...message.threadId && threads.has(message.threadId) ? { thread: threads.get(message.threadId) } : {}
+			...message.threadId && threads.has(message.threadId) ? { thread: threads.get(message.threadId) } : {},
+			...message.triggerId && chatContexts.has(message.triggerId) ? { chatContext: chatContexts.get(message.triggerId) } : {}
 		}));
 		const messages = scope.type === "main" ? [...enriched].sort((a, b) => mainMessagePriority(a, passiveTriggerIds) - mainMessagePriority(b, passiveTriggerIds) || a.createdAt.localeCompare(b.createdAt) || a.seq - b.seq) : enriched;
 		const projects = (await db.project.listAll()).filter((project) => project.enabled && (identity.role === "main" || project.id === identity.projectId)).map(({ id, name, directory, remoteUrl }) => ({
@@ -7266,7 +8433,7 @@ const session = defineService({
 			if (current && current !== agent.session.id) throw new Error("ambiguous_main_session");
 		}
 		await bindWorkspace(agent.session.id, agent.session.header.cwd);
-		if (role === "main") await storage.setItem("orchestrator.id", agent.session.id);
+		if (role === "main") await orchestratorId(() => storage.setItem("orchestrator.id", agent.session.id));
 		return role;
 	},
 	start() {
@@ -7339,7 +8506,7 @@ const session = defineService({
 			role: "supervisor",
 			supervisorId: supervisor.id
 		} : null;
-		return preset === presets.main && await storage.getItem("orchestrator.id") === id ? { role: "main" } : null;
+		return preset === presets.main && await orchestratorId(() => storage.getItem("orchestrator.id")) === id ? { role: "main" } : null;
 	},
 	/**
 	* 按会话日志重建一个 Session 实例。没有活动 Agent 的票（Worker 已结束）也要能读
@@ -7357,7 +8524,7 @@ const session = defineService({
 		}
 	},
 	async findMain() {
-		const id = await storage.getItem("orchestrator.id");
+		const id = await orchestratorId(() => storage.getItem("orchestrator.id"));
 		return id && (await session.resolve(id))?.role === "main" ? id : null;
 	},
 	create: singlet((role, options) => `session:create:${role}:${role === "worker" ? options.sessionId : role === "project" ? options.projectId : role === "supervisor" ? options.supervisorId : "main"}`, async (role, options) => {
@@ -7406,7 +8573,7 @@ const session = defineService({
 			...role === "worker" ? workerPreset ? { agentPreset: workerPreset } : {} : { agentPreset: presets[role] }
 		})).sessionId;
 		if (id !== requestedId) throw new Error("session_identity_conflict");
-		if (role === "main") await storage.setItem("orchestrator.id", id);
+		if (role === "main") await orchestratorId(() => storage.setItem("orchestrator.id", id));
 		if (project && role === "project") await db.project.setOrchestrator(project.id, id, (/* @__PURE__ */ new Date()).toISOString());
 		if (supervisor && role === "supervisor") await db.supervisor.attachSession(supervisor.id, id);
 		const title = role === "main" ? "[路由] 主编排" : role === "project" ? `[路由] ${project.name}` : role === "supervisor" ? `[协调] ${supervisor.title}` : void 0;
@@ -8056,7 +9223,7 @@ async function nativeCli(cli) {
 		if (!folder) continue;
 		const executable = join(folder, process.platform === "win32" ? `${cli}.exe` : cli);
 		try {
-			await access(executable);
+			await access$1(executable);
 			return executable;
 		} catch (error) {
 			if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
@@ -8128,7 +9295,7 @@ const devops = defineService({
 	save(kind, patch) {
 		if (isChatChannelId(kind)) return channel.serialize(() => chat.saveConfig(kind, patch));
 		return channel.serialize(() => save(kind, patch)).then(async (view) => {
-			const { shell } = await import("./shell-vf1brGD-.js");
+			const { shell } = await import("./shell-C64DXH99.js");
 			await shell.refresh();
 			return view;
 		});
@@ -8136,7 +9303,7 @@ const devops = defineService({
 	removeCredentials(kind) {
 		if (isChatChannelId(kind)) return channel.serialize(() => chat.removeCredentials(kind));
 		return channel.serialize(() => removeCredentials(kind)).then(async (view) => {
-			const { shell } = await import("./shell-vf1brGD-.js");
+			const { shell } = await import("./shell-C64DXH99.js");
 			await shell.refresh();
 			return view;
 		});
@@ -8573,6 +9740,15 @@ var channel__id__credential_delete_default = defineHandler(async (event) => {
 });
 // src/server/routes/channel.get.ts
 var channel_get_default = defineHandler(async () => channel.list());
+// src/server/routes/chat.member.get.ts
+var chat_member_get_default = defineHandler(async (event) => {
+	const channelId = getQuery(event).channel?.trim() ?? "";
+	if (!isChatChannelId(channelId) || isPrivateChatChannel(channelId)) throw new HTTPError({
+		status: 400,
+		message: "channel_unsupported"
+	});
+	return chat.listMembers(channelId);
+});
 // src/server/routes/chat.observer.criteria.patch.ts
 var chat_observer_criteria_patch_default = defineHandler(async (event) => {
 	const body = await readBody(event);
@@ -8607,6 +9783,7 @@ const MESSAGE_STATUSES = /* @__PURE__ */ new Set([
 	"dismissed",
 	"notified",
 	"direct",
+	"followed",
 	"bot",
 	"archived"
 ]);
@@ -8619,7 +9796,7 @@ var chat_room__channelId___chatId__get_default = defineHandler(async (event) => 
 	} catch {
 		chatId = rawChatId.trim();
 	}
-	if (!isChatChannelId(channelId)) throw new HTTPError({
+	if (!isChatChannelId(channelId) || isPrivateChatChannel(channelId)) throw new HTTPError({
 		status: 400,
 		message: "channel_unsupported"
 	});
@@ -8646,7 +9823,7 @@ var chat_room__channelId___chatId__observe_post_default = defineHandler(async (e
 	} catch {
 		chatId = rawChatId.trim();
 	}
-	if (!isChatChannelId(channelId)) throw new HTTPError({
+	if (!isChatChannelId(channelId) || isPrivateChatChannel(channelId)) throw new HTTPError({
 		status: 400,
 		message: "channel_unsupported"
 	});
@@ -8670,7 +9847,7 @@ var chat_room_get_default = defineHandler(async (event) => {
 	const rawChannel = query.channel?.trim();
 	let channelId;
 	if (rawChannel && rawChannel !== "all") {
-		if (!isChatChannelId(rawChannel)) throw new HTTPError({
+		if (!isChatChannelId(rawChannel) || isPrivateChatChannel(rawChannel)) throw new HTTPError({
 			status: 400,
 			message: "channel_unsupported"
 		});
@@ -9442,7 +10619,7 @@ var session_open_post_default = defineHandler(async () => {
 // src/server/routes/session.role.get.ts
 var session_role_get_default = defineHandler(async () => {
 	const [mainSessionId, projects, supervisors, workers] = await Promise.all([
-		storage.getItem("orchestrator.id"),
+		orchestratorId(() => storage.getItem("orchestrator.id")),
 		db.project.listAll(),
 		db.supervisor.listByStatus("active"),
 		db.worker.listRecent()
@@ -9806,13 +10983,18 @@ var worker_get_default = defineHandler(async () => {
 const authorize = defineHandler(async (event) => {
 	const options = getServerOptions(event);
 	event.res.headers.set("cache-control", "no-store");
-	const origin = event.req.headers.get("origin");
-	const host = event.req.headers.get("host");
-	if (origin && origin !== options.origin || host && host !== new URL(options.origin).host) throw new HTTPError({
-		status: 403,
-		message: "origin_denied"
-	});
-	if (!options.owner || !await options.owner(event)) throw new HTTPError({
+	const admission = await options.admit(event);
+	if ("rejection" in admission) {
+		if (admission.rejection === 403) throw new HTTPError({
+			status: 403,
+			message: "origin_denied"
+		});
+		throw new HTTPError({
+			status: 401,
+			message: "owner_required"
+		});
+	}
+	if (admission.peer.principal.kind !== "owner") throw new HTTPError({
 		status: 401,
 		message: "owner_required"
 	});
@@ -9851,6 +11033,7 @@ const server = defineWebServer((app) => {
 	app.delete("/api/supermesh/channel/:id/credential", channel__id__credential_delete_default);
 	app.post("/api/supermesh/channel/:id/authentication", channel__id__authentication_post_default);
 	app.get("/api/supermesh/channel/:id/authentication/:authenticationId", channel__id__authentication__authenticationId__get_default);
+	app.get("/api/supermesh/chat/member", chat_member_get_default);
 	app.get("/api/supermesh/chat/room", chat_room_get_default);
 	app.get("/api/supermesh/chat/room/:channelId/:chatId", chat_room__channelId___chatId__get_default);
 	app.post("/api/supermesh/chat/room/:channelId/:chatId/observe", chat_room__channelId___chatId__observe_post_default);
@@ -10431,6 +11614,7 @@ const DEFAULT_OBSERVER_CONFIG = {
 };
 const DEFAULT_CHAT_CONFIG = {
 	directEnabled: true,
+	publicGroupChatEnabled: true,
 	passiveGroupEnabled: false,
 	passiveIntervalSeconds: 300,
 	passiveMessageCount: 20,
@@ -10460,6 +11644,10 @@ const MAX_OBSERVER_HOURLY_BUDGET = 1e3;
 const MAX_OBSERVER_INSTRUCTIONS_LENGTH = 2e3;
 const MAX_OBSERVER_TOPICS = 50;
 const MAX_OBSERVER_TOPIC_LENGTH = 100;
+const MAX_USER_BINDINGS = 200;
+const MAX_USER_BINDING_IDS = 200;
+const MAX_ACCOUNT_NAME_LENGTH = 128;
+const MAX_USER_ID_LENGTH = 256;
 function normalizeNonNegativeInt(value, fallback, max) {
 	if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
 	const rounded = Math.trunc(value);
@@ -10485,6 +11673,46 @@ function normalizeUserList(value) {
 	}
 	return [...seen.values()];
 }
+function normalizeUserBindings(value) {
+	if (!Array.isArray(value)) return [];
+	const byAccount = /* @__PURE__ */ new Map();
+	const claimedIds = /* @__PURE__ */ new Set();
+	for (const raw of value) {
+		if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+		const src = raw;
+		const account = typeof src.account === "string" ? src.account.trim() : "";
+		if (!account || account.length > MAX_ACCOUNT_NAME_LENGTH || /[\s,]/.test(account)) continue;
+		if (!Array.isArray(src.userIds)) continue;
+		const accountKey = account.toLowerCase();
+		let entry = byAccount.get(accountKey);
+		if (!entry) {
+			if (byAccount.size >= MAX_USER_BINDINGS) continue;
+			entry = {
+				account,
+				userIds: [],
+				idKeys: /* @__PURE__ */ new Set()
+			};
+			byAccount.set(accountKey, entry);
+		}
+		for (const rawId of src.userIds) {
+			if (typeof rawId !== "string") continue;
+			const trimmed = rawId.trim();
+			if (!trimmed || trimmed.length > MAX_USER_ID_LENGTH || /[\s,]/.test(trimmed)) continue;
+			const idKey = trimmed.toLowerCase();
+			if (claimedIds.has(idKey) || entry.idKeys.has(idKey)) continue;
+			if (entry.userIds.length >= MAX_USER_BINDING_IDS) break;
+			claimedIds.add(idKey);
+			entry.idKeys.add(idKey);
+			entry.userIds.push(trimmed);
+		}
+	}
+	const result = [];
+	for (const entry of byAccount.values()) if (entry.userIds.length > 0) result.push({
+		account: entry.account,
+		userIds: entry.userIds
+	});
+	return result;
+}
 function normalizeTopicList(value) {
 	if (!Array.isArray(value)) return [];
 	const seen = /* @__PURE__ */ new Map();
@@ -10503,6 +11731,10 @@ function normalizeTopicList(value) {
 function normalizeInstructions(value) {
 	if (typeof value !== "string") return "";
 	return value.trim().slice(0, MAX_OBSERVER_INSTRUCTIONS_LENGTH);
+}
+function normalizeChatPersona(value) {
+	if (typeof value !== "string") return void 0;
+	return value.trim().slice(0, 2e3) || void 0;
 }
 function normalizeObserverCriteria(value) {
 	if (!value || typeof value !== "object" || Array.isArray(value)) return {
@@ -10558,6 +11790,7 @@ function normalizeGroups(value) {
 		if (typeof item.name === "string" && item.name.trim()) override.name = item.name.trim();
 		if (typeof item.enabled === "boolean") override.enabled = item.enabled;
 		if (typeof item.directEnabled === "boolean") override.directEnabled = item.directEnabled;
+		if (typeof item.publicGroupChatEnabled === "boolean") override.publicGroupChatEnabled = item.publicGroupChatEnabled;
 		if (typeof item.passiveGroupEnabled === "boolean") override.passiveGroupEnabled = item.passiveGroupEnabled;
 		if (typeof item.passiveIntervalSeconds === "number" && Number.isFinite(item.passiveIntervalSeconds)) override.passiveIntervalSeconds = normalizeNonNegativeInt(item.passiveIntervalSeconds, DEFAULT_CHAT_CONFIG.passiveIntervalSeconds, MAX_PASSIVE_INTERVAL_SECONDS);
 		if (typeof item.passiveMessageCount === "number" && Number.isFinite(item.passiveMessageCount)) override.passiveMessageCount = normalizeNonNegativeInt(item.passiveMessageCount, DEFAULT_CHAT_CONFIG.passiveMessageCount, MAX_PASSIVE_MESSAGE_COUNT);
@@ -10606,8 +11839,11 @@ function normalizeChatConfig(raw) {
 	if (typeof raw !== "object" || Array.isArray(raw)) throw new TypeError("invalid_chat_config");
 	const src = raw;
 	const accessRaw = src.access && typeof src.access === "object" && !Array.isArray(src.access) ? src.access : {};
+	const bindings = normalizeUserBindings(accessRaw.bindings);
+	const chatPersona = normalizeChatPersona(src.chatPersona);
 	return {
 		directEnabled: typeof src.directEnabled === "boolean" ? src.directEnabled : DEFAULT_CHAT_CONFIG.directEnabled,
+		publicGroupChatEnabled: typeof src.publicGroupChatEnabled === "boolean" ? src.publicGroupChatEnabled : DEFAULT_CHAT_CONFIG.publicGroupChatEnabled,
 		passiveGroupEnabled: typeof src.passiveGroupEnabled === "boolean" ? src.passiveGroupEnabled : DEFAULT_CHAT_CONFIG.passiveGroupEnabled,
 		passiveIntervalSeconds: normalizeNonNegativeInt(src.passiveIntervalSeconds, DEFAULT_CHAT_CONFIG.passiveIntervalSeconds, MAX_PASSIVE_INTERVAL_SECONDS),
 		passiveMessageCount: normalizeNonNegativeInt(src.passiveMessageCount, DEFAULT_CHAT_CONFIG.passiveMessageCount, MAX_PASSIVE_MESSAGE_COUNT),
@@ -10616,9 +11852,11 @@ function normalizeChatConfig(raw) {
 		groups: normalizeGroups(src.groups),
 		access: {
 			allowUsers: normalizeUserList(accessRaw.allowUsers),
-			denyUsers: normalizeUserList(accessRaw.denyUsers)
+			denyUsers: normalizeUserList(accessRaw.denyUsers),
+			...bindings.length > 0 ? { bindings } : {}
 		},
 		observer: normalizeObserverConfig(src.observer),
+		...chatPersona ? { chatPersona } : {},
 		...typeof src.updatedAt === "string" && src.updatedAt ? { updatedAt: src.updatedAt } : {}
 	};
 }
@@ -10628,6 +11866,7 @@ function resolveGroupPolicy(config, chatId) {
 	const baseObserver = config.observer ?? DEFAULT_OBSERVER_CONFIG;
 	return {
 		directEnabled: override?.directEnabled ?? config.directEnabled,
+		publicGroupChatEnabled: override?.publicGroupChatEnabled ?? config.publicGroupChatEnabled,
 		passiveGroupEnabled: override?.passiveGroupEnabled ?? config.passiveGroupEnabled,
 		passiveIntervalSeconds: override?.passiveIntervalSeconds ?? config.passiveIntervalSeconds,
 		passiveMessageCount: override?.passiveMessageCount ?? config.passiveMessageCount,
@@ -10639,26 +11878,77 @@ function resolveGroupPolicy(config, chatId) {
 		}
 	};
 }
-function checkUserAccess(config, userId) {
+function resolveBoundAccount(config, userId) {
+	const normalized = userId.trim().toLowerCase();
+	if (!normalized || !config.access.bindings?.length) return void 0;
+	for (const binding of config.access.bindings) if (binding.userIds.some((entry) => entry.trim().toLowerCase() === normalized)) return binding.account.trim() || void 0;
+}
+function checkUserAccess(config, userId, administrators = []) {
 	const normalized = userId.trim().toLowerCase();
 	if (!normalized) return {
 		allowed: false,
 		denied: false,
+		isAdmin: false,
 		reason: "user_not_allowed"
 	};
-	if (config.access.denyUsers.some((entry) => entry.trim().toLowerCase() === normalized)) return {
+	const account = resolveBoundAccount(config, userId);
+	const candidates = account ? [normalized, account.toLowerCase()] : [normalized];
+	if (config.access.denyUsers.some((entry) => candidates.includes(entry.trim().toLowerCase()))) return {
 		allowed: false,
 		denied: true,
-		reason: "user_denied"
+		isAdmin: false,
+		reason: "user_denied",
+		...account ? { account } : {}
 	};
-	if (config.access.allowUsers.length > 0 && !config.access.allowUsers.some((entry) => entry.trim().toLowerCase() === normalized)) return {
+	const inAllowList = config.access.allowUsers.some((entry) => candidates.includes(entry.trim().toLowerCase()));
+	const inGlobalAdmins = administrators.some((entry) => candidates.includes(entry.trim().toLowerCase()));
+	if (!inAllowList && !inGlobalAdmins) return {
 		allowed: false,
 		denied: false,
-		reason: "user_not_allowed"
+		isAdmin: false,
+		reason: "user_not_allowed",
+		...account ? { account } : {}
 	};
 	return {
 		allowed: true,
-		denied: false
+		denied: false,
+		isAdmin: true,
+		...account ? { account } : {}
+	};
+}
+function evaluateChatAccess(config, input) {
+	const base = checkUserAccess(config, input.userId, input.administrators);
+	if (base.denied) return {
+		allowed: false,
+		denied: true,
+		role: "member",
+		canDispatch: false,
+		reason: "user_denied",
+		...base.account ? { account: base.account } : {}
+	};
+	if (base.isAdmin) return {
+		allowed: true,
+		denied: false,
+		role: "admin",
+		canDispatch: true,
+		...base.account ? { account: base.account } : {}
+	};
+	if (input.scope === "group") {
+		if ((input.chatId ? resolveGroupPolicy(config, input.chatId) : config).publicGroupChatEnabled) return {
+			allowed: true,
+			denied: false,
+			role: "member",
+			canDispatch: false,
+			...base.account ? { account: base.account } : {}
+		};
+	}
+	return {
+		allowed: false,
+		denied: false,
+		role: "member",
+		canDispatch: false,
+		reason: "user_not_allowed",
+		...base.account ? { account: base.account } : {}
 	};
 }
 function isGroupListened(config, chatId) {
@@ -10668,8 +11958,8 @@ function isGroupListened(config, chatId) {
 	if (config.groupListenMode === "allowlist") return Boolean(override && override.enabled !== false);
 	return override ? override.enabled !== false : true;
 }
-function isApprovalAllowed(config, userId) {
-	return checkUserAccess(config, userId).allowed;
+function isApprovalAllowed(config, userId, administrators = []) {
+	return checkUserAccess(config, userId, administrators).isAdmin;
 }
 function extractChatScopeAndId(channelId, threadIdOrRefId) {
 	const prefix = `${channelId}:`;
@@ -10715,10 +12005,22 @@ function listChatDrivers() {
 }
 function listChatChannelIds() {
 	if (drivers.size > 0) return [...drivers.keys()];
-	return ["feishu", "qq"];
+	return [
+		"feishu",
+		"qq",
+		"wechat"
+	];
 }
 function isChatChannelId(value) {
-	return drivers.has(value) || value === "feishu" || value === "qq";
+	return drivers.has(value) || value === "feishu" || value === "qq" || value === "wechat";
+}
+function isPrivateChatChannel(id) {
+	const driver = drivers.get(id);
+	if (driver) return hasDriverCapability(driver.capabilities, "private_only");
+	return id === "wechat";
+}
+function listCollaborativeChatChannelIds() {
+	return listChatChannelIds().filter((id) => !isPrivateChatChannel(id));
 }
 function hasDriverCapability(capabilities, capability) {
 	if (capabilities instanceof Set) return capabilities.has(capability);
@@ -10951,11 +12253,13 @@ async function decideTicketApproval(input) {
 		};
 		if (input.origin === "channel" && input.config) {
 			const actorId = input.actorId ?? "";
-			if (!isApprovalAllowed(input.config, actorId)) {
-				const check = checkUserAccess(input.config, actorId);
+			const administrators = (await setting.load().catch(() => ({ administrators: [] }))).administrators;
+			if (!isApprovalAllowed(input.config, actorId, administrators)) {
+				const check = checkUserAccess(input.config, actorId, administrators);
 				await db.sourceState.set(summary.channelId, "admission:last_drop", JSON.stringify({
 					reason: check.reason ?? "user_not_allowed",
-					actor: input.actorName || actorId || "unknown",
+					actor: check.account || input.actorName || actorId || "unknown",
+					...actorId ? { senderId: actorId } : {},
 					threadId: summary.threadId,
 					at: now()
 				}), now());
@@ -10979,7 +12283,8 @@ async function decideTicketApproval(input) {
 			reason: "ask_not_found"
 		};
 		const decidedAt = now();
-		const decidedBy = input.origin === "web" ? "web" : input.actorName?.trim() || input.actorId?.trim() || "channel_user";
+		const resolvedAccount = input.origin === "channel" && input.config && input.actorId ? resolveBoundAccount(input.config, input.actorId) : void 0;
+		const decidedBy = input.origin === "web" ? "web" : resolvedAccount || input.actorName?.trim() || input.actorId?.trim() || "channel_user";
 		if (ask.status !== "pending") {
 			const syncedStatus = (ask.answer ? parseApprovalTextReply(ask.answer) : null)?.decision === "approve" ? "approved" : "rejected";
 			if (syncedStatus === "approved") await writeApprovalGrant(summary, summary.decidedBy ?? decidedBy, summary.decidedOrigin ?? input.origin, ask.answeredAt ?? decidedAt);
@@ -11035,6 +12340,7 @@ async function resolveEffectiveTicketPolicy(channelId, threadId, loadConfig) {
 }
 const ARCHIVE_KEY_PREFIX = "chat_archive:";
 const ROOM_META_KEY_PREFIX = "chat_meta:";
+const KNOWN_MEMBERS_KEY = "chat_members";
 const WATERMARK_KEY_PREFIX = "observer_watermark:";
 const DISMISSED_KEY_PREFIX = "chat_dismissed:";
 const OBSERVER_RUNS_KEY_PREFIX = "observer_runs:";
@@ -11582,6 +12888,116 @@ function renderChatHistoryItems(messages, dismissedRanges, options) {
 	}
 	return items;
 }
+function parseKnownMembers(raw) {
+	try {
+		const parsed = JSON.parse(raw);
+		if (!Array.isArray(parsed)) return [];
+		const items = [];
+		for (const entry of parsed) {
+			if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+			const obj = entry;
+			const senderId = typeof obj.senderId === "string" ? obj.senderId.trim() : "";
+			const chatId = typeof obj.chatId === "string" ? obj.chatId.trim() : "";
+			if (!senderId || !chatId) continue;
+			const senderName = typeof obj.senderName === "string" && obj.senderName.trim() ? obj.senderName.trim() : senderId;
+			const scope = obj.scope === "direct" ? "direct" : "group";
+			const lastSeenAt = typeof obj.lastSeenAt === "string" && obj.lastSeenAt ? obj.lastSeenAt : now();
+			const lastDroppedReason = obj.lastDroppedReason === "user_denied" || obj.lastDroppedReason === "user_not_allowed" ? obj.lastDroppedReason : void 0;
+			items.push({
+				senderId,
+				senderName,
+				scope,
+				chatId,
+				...typeof obj.chatTitle === "string" && obj.chatTitle.trim() ? { chatTitle: obj.chatTitle.trim() } : {},
+				lastSeenAt,
+				...lastDroppedReason ? { lastDroppedReason } : {}
+			});
+		}
+		return items;
+	} catch {
+		return [];
+	}
+}
+function mergeKnownMember(existing, incoming) {
+	const incomingAt = normalizeIso(incoming.lastSeenAt);
+	const incomingName = incoming.senderName.trim() || incoming.senderId;
+	const incomingIsFallbackName = incomingName === incoming.senderId;
+	const existingHasRealName = Boolean(existing && existing.senderName && existing.senderName !== existing.senderId);
+	const senderName = incomingIsFallbackName && existingHasRealName ? existing.senderName : incomingName;
+	const isNewer = !existing || incomingAt >= existing.lastSeenAt;
+	const chatId = isNewer ? incoming.chatId : existing.chatId;
+	const scope = isNewer ? incoming.scope : existing.scope;
+	const chatTitle = (isNewer ? incoming.chatTitle?.trim() : void 0) || (chatId === existing?.chatId ? existing?.chatTitle : void 0) || incoming.chatTitle?.trim() || existing?.chatTitle;
+	return {
+		senderId: incoming.senderId,
+		senderName,
+		scope,
+		chatId,
+		...chatTitle ? { chatTitle } : {},
+		lastSeenAt: isNewer ? incomingAt : existing.lastSeenAt,
+		...isNewer ? incoming.lastDroppedReason ? { lastDroppedReason: incoming.lastDroppedReason } : {} : existing.lastDroppedReason ? { lastDroppedReason: existing.lastDroppedReason } : {}
+	};
+}
+async function recordChatKnownMember(channelId, member, maxMembers = 500) {
+	const senderId = member.senderId.trim();
+	const chatId = member.chatId.trim();
+	if (!senderId || !chatId) return [];
+	return serializeArchiveState(channelId, "known_members", async () => {
+		const row = await db.sourceState.find(channelId, KNOWN_MEMBERS_KEY);
+		const current = row ? parseKnownMembers(row.value) : [];
+		const byId = /* @__PURE__ */ new Map();
+		for (const item of current) byId.set(item.senderId.toLowerCase(), item);
+		const key = senderId.toLowerCase();
+		const merged = mergeKnownMember(byId.get(key), {
+			...member,
+			senderId,
+			chatId
+		});
+		byId.set(key, merged);
+		const sorted = [...byId.values()].sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt) || a.senderId.localeCompare(b.senderId));
+		const trimmed = sorted.length > maxMembers ? sorted.slice(0, maxMembers) : sorted;
+		await db.sourceState.set(channelId, KNOWN_MEMBERS_KEY, JSON.stringify(trimmed), now());
+		return trimmed;
+	});
+}
+async function readChatKnownMembers(channelId) {
+	const rows = await db.sourceState.listByChannel(channelId);
+	const roomMetaById = /* @__PURE__ */ new Map();
+	const byId = /* @__PURE__ */ new Map();
+	for (const row of rows) if (row.name.startsWith(ROOM_META_KEY_PREFIX)) {
+		const chatId = row.name.slice(10);
+		const meta = parseRoomMeta(row.value, chatId);
+		if (meta) roomMetaById.set(chatId, meta);
+	}
+	for (const row of rows) if (row.name === KNOWN_MEMBERS_KEY) for (const item of parseKnownMembers(row.value)) {
+		const meta = roomMetaById.get(item.chatId);
+		byId.set(item.senderId.toLowerCase(), {
+			...item,
+			...!item.chatTitle && meta?.title ? { chatTitle: meta.title } : {}
+		});
+	}
+	for (const row of rows) {
+		if (!row.name.startsWith(ARCHIVE_KEY_PREFIX)) continue;
+		const chatId = row.name.slice(13).trim();
+		if (!chatId) continue;
+		const meta = roomMetaById.get(chatId);
+		for (const msg of parseArchiveArray(row.value)) {
+			if (msg.isBot || !msg.senderId.trim()) continue;
+			const senderId = msg.senderId.trim();
+			const key = senderId.toLowerCase();
+			const candidate = {
+				senderId,
+				senderName: msg.senderName.trim() || senderId,
+				scope: msg.scope ?? meta?.scope ?? "group",
+				chatId,
+				...meta?.title ? { chatTitle: meta.title } : {},
+				lastSeenAt: normalizeIso(msg.createdAt)
+			};
+			byId.set(key, mergeKnownMember(byId.get(key), candidate));
+		}
+	}
+	return [...byId.values()].sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt) || a.senderId.localeCompare(b.senderId));
+}
 // src/channel/chat/buffer.ts
 const BUFFER_KEY_PREFIX = "passive_buffer:";
 const DEFAULT_MAX_BUFFER_SIZE = 200;
@@ -12014,6 +13430,7 @@ const OBSERVER_LAST_SKIP_PREFIX = "observer_last_skip:";
 const OBSERVER_LAST_ERROR_PREFIX = "observer_last_error:";
 const MAX_CHAINED_OBSERVER_STEPS = 5;
 const BUDGET_SKIP_RUN_DEDUP_MS = 3e5;
+const REJECTION_REPLY_COOLDOWN_MS = 1e4;
 function normalizeIsoTimestamp(value) {
 	if (!value) return now();
 	const numeric = Number(value);
@@ -12083,6 +13500,7 @@ var BoundedFifoSet = class {
 	}
 };
 function createChatChannel(driver, deps) {
+	const isPrivateOnly = hasDriverCapability(driver.capabilities, "private_only");
 	const ownMessageIds = new BoundedFifoSet(driver.id, OWN_MESSAGES_STATE_KEY, FIFO_LIMIT);
 	const seenInboundIds = new BoundedFifoSet(driver.id, SEEN_INBOUND_STATE_KEY, FIFO_LIMIT);
 	const budgetTracker = new HourlyBudgetTracker({
@@ -12095,6 +13513,7 @@ function createChatChannel(driver, deps) {
 	const lastBudgetRunLogMs = /* @__PURE__ */ new Map();
 	const directTriggerEpoch = /* @__PURE__ */ new Map();
 	const publishLocks = /* @__PURE__ */ new Map();
+	const lastRejectionReplyMs = /* @__PURE__ */ new Map();
 	let activeHandle = null;
 	let activeCredentials = null;
 	let lifecycleLock = Promise.resolve();
@@ -12173,13 +13592,48 @@ function createChatChannel(driver, deps) {
 		const prefix = `${driver.name}${scope === "direct" ? "私聊" : "群聊"}`;
 		return snippet ? `${prefix}：${snippet}` : `${prefix} (${label})`;
 	}
-	async function recordDrop(reason, actor, threadId) {
+	async function recordDrop(reason, actor, threadId, senderId) {
 		await db.sourceState.set(driver.id, "admission:last_drop", JSON.stringify({
 			reason,
 			actor: actor || "unknown",
+			...senderId ? { senderId } : {},
 			...threadId ? { threadId } : {},
 			at: now()
 		}), now());
+	}
+	async function sendRejectionReply(message, refId, threadId, reason, signal) {
+		const key = `${message.chatId}:${message.senderId.toLowerCase()}`;
+		const nowMs = Date.now();
+		const prevMs = lastRejectionReplyMs.get(key);
+		if (prevMs !== void 0 && nowMs - prevMs < REJECTION_REPLY_COOLDOWN_MS) return;
+		lastRejectionReplyMs.set(key, nowMs);
+		if (lastRejectionReplyMs.size > FIFO_LIMIT) {
+			const oldest = lastRejectionReplyMs.keys().next().value;
+			if (oldest !== void 0) lastRejectionReplyMs.delete(oldest);
+		}
+		const text = reason === "user_denied" ? "当前账号无权触发此机器人（已被加入黑名单）。" : `当前账号不在允许名单中，无法触发此机器人（标识：${message.senderId}）。请联系管理员在渠道设置中添加白名单或绑定账号。`;
+		const request = {
+			inboxId: `drop:${message.messageId}`,
+			kind: "notice",
+			scope: message.scope,
+			chatId: message.chatId,
+			threadId,
+			refId,
+			triggerId: "",
+			text,
+			rawMessage: text,
+			replyToMessageId: message.messageId,
+			...message.rootId ? { rootId: message.rootId } : {}
+		};
+		try {
+			let sent;
+			if (activeHandle?.send) sent = await activeHandle.send(request, signal);
+			else {
+				const credentials = await deps.loadCredentials();
+				if (credentials) sent = await driver.send(request, credentials, signal);
+			}
+			if (sent?.remoteId) await ownMessageIds.add(sent.remoteId);
+		} catch {}
 	}
 	async function lookupAskMessageRef(remoteIds) {
 		for (const remoteId of remoteIds) {
@@ -12192,7 +13646,7 @@ function createChatChannel(driver, deps) {
 			} catch {}
 		}
 	}
-	async function tryResolveAnswerOrApproval(message, threadId, quotedIds, effectiveMentioned, config) {
+	async function tryResolveAnswerOrApproval(message, threadId, quotedIds, effectiveMentioned, config, canDispatch) {
 		const parsed = parseApprovalTextReply(message.text);
 		const quotedRef = await lookupAskMessageRef(quotedIds);
 		if (quotedRef) {
@@ -12222,7 +13676,7 @@ function createChatChannel(driver, deps) {
 						triggerId: approval.triggerId
 					};
 				}
-			} else {
+			} else if (canDispatch) {
 				const ask = await db.inbox.findById(quotedRef.askId);
 				if (ask && ask.status === "pending" && ask.kind === "ask" && ask.type === "user") {
 					const answerText = parsed?.isExplicitAnswerCommand ? parsed.answerText : message.text.trim();
@@ -12264,18 +13718,20 @@ function createChatChannel(driver, deps) {
 					triggerId: approval.triggerId
 				};
 			}
-			const ask = await db.inbox.findById(parsed.askId);
-			if (ask && ask.status === "pending" && ask.kind === "ask" && ask.type === "user") {
-				const askThread = ask.threadId ? await db.thread.findById(ask.threadId) : void 0;
-				const askTrigger = ask.triggerId ? await db.trigger.findById(ask.triggerId) : void 0;
-				if ((askThread?.channelId === driver.id || askTrigger?.channelId === driver.id) && parsed.answerText) {
-					await db.inbox.answerByUser(ask.id, parsed.answerText, now());
-					await wakeAnswerMailboxes();
-					return {
-						action: "answered",
-						askId: ask.id,
-						threadId: ask.threadId ?? threadId
-					};
+			if (canDispatch) {
+				const ask = await db.inbox.findById(parsed.askId);
+				if (ask && ask.status === "pending" && ask.kind === "ask" && ask.type === "user") {
+					const askThread = ask.threadId ? await db.thread.findById(ask.threadId) : void 0;
+					const askTrigger = ask.triggerId ? await db.trigger.findById(ask.triggerId) : void 0;
+					if ((askThread?.channelId === driver.id || askTrigger?.channelId === driver.id) && parsed.answerText) {
+						await db.inbox.answerByUser(ask.id, parsed.answerText, now());
+						await wakeAnswerMailboxes();
+						return {
+							action: "answered",
+							askId: ask.id,
+							threadId: ask.threadId ?? threadId
+						};
+					}
 				}
 			}
 		}
@@ -12309,7 +13765,7 @@ function createChatChannel(driver, deps) {
 							triggerId: approval.triggerId
 						};
 					}
-				} else if (parsed?.isExplicitAnswerCommand || message.scope === "direct") {
+				} else if (canDispatch && (parsed?.isExplicitAnswerCommand || message.scope === "direct")) {
 					const answerText = parsed?.isExplicitAnswerCommand ? parsed.answerText : message.text.trim();
 					if (answerText) {
 						await db.inbox.answerByUser(onlyAsk.id, answerText, now());
@@ -12374,62 +13830,23 @@ function createChatChannel(driver, deps) {
 			if (priorTrigger && priorTrigger.channelId === driver.id && priorTrigger.mentioned === 0 && priorTrigger.ref === "passive_batch") await db.inbox.markDone(prior.id, doneAt);
 		}
 	}
-	async function dispatchTriggerToInbox(thread, triggerId, body, createdAt, mentioned, fresh, isPassiveBatch, chatId) {
-		const subscriptions = await db.ticketThread.listTicketIds(thread.id);
-		const targets = /* @__PURE__ */ new Map();
-		if (subscriptions.length > 0) {
-			const tickets = (await Promise.all(subscriptions.map((id) => db.ticket.findById(id)))).filter((ticket) => ticket !== void 0);
-			const plan = courier.recipients({
-				thread,
-				tickets,
-				human: true,
-				mentioned,
-				fresh
-			});
-			for (const { ticket, target } of plan.revive) {
-				if (!await db.ticket.revive(ticket.id, createdAt)) continue;
-				await db.worker.queue(ticket.id, ticket.projectId);
-				targets.set(target.key, target);
-			}
-			for (const { ticket, target } of plan.follow) {
-				if (fresh && ticket.status === "review" && !ticket.paused) await db.worker.queue(ticket.id, ticket.projectId).catch(() => void 0);
-				targets.set(target.key, target);
-			}
-			if (plan.fallback) targets.set(plan.fallback.key, plan.fallback);
-			else if (isPassiveBatch && plan.revive.length === 0 && plan.follow.length === 0) targets.set("main", {
-				key: "main",
-				type: "main",
-				projectId: thread.projectId,
-				ticketId: null
-			});
-		} else if (isPassiveBatch) targets.set("main", {
-			key: "main",
+	async function dispatchTriggerToInbox(thread, triggerId, body, createdAt, mentioned, isPassiveBatch, chatId) {
+		if (!isPassiveBatch && thread.triage === "ignored" && !mentioned) return;
+		const inboxId = `${triggerId}:inbox:main`;
+		if (isPassiveBatch) await coalesceUnreadPassiveMainInbox(thread.id, chatId ?? "", inboxId, createdAt);
+		await db.inbox.enqueue({
+			id: inboxId,
 			type: "main",
+			origin: "channel",
+			kind: "trigger",
+			message: body,
+			title: thread.title,
 			projectId: thread.projectId,
-			ticketId: null
+			ticketId: null,
+			triggerId,
+			threadId: thread.id
 		});
-		else {
-			if (thread.triage === "ignored" && !mentioned) return;
-			const target = courier.route(thread, null);
-			targets.set(target.key, target);
-		}
-		for (const target of targets.values()) {
-			const inboxId = `${triggerId}:inbox:${target.key}`;
-			if (isPassiveBatch && target.type === "main") await coalesceUnreadPassiveMainInbox(thread.id, chatId ?? "", inboxId, createdAt);
-			await db.inbox.enqueue({
-				id: inboxId,
-				type: target.type,
-				origin: "channel",
-				kind: "trigger",
-				message: body,
-				title: thread.title,
-				projectId: target.projectId,
-				ticketId: target.ticketId,
-				triggerId,
-				threadId: thread.id
-			});
-		}
-		if (targets.size > 0) await wakeMailboxes();
+		await wakeMailboxes();
 	}
 	async function emitPassiveTrigger(state, policy, decision) {
 		if (state.messages.length === 0) return null;
@@ -12452,7 +13869,6 @@ function createChatChannel(driver, deps) {
 			projectId
 		});
 		const triggerId = `${thread.id}:batch:${lastMsg.messageId}`;
-		const fresh = !await db.trigger.findById(triggerId);
 		const bodyText = decision ? formatObserverProposalCard(state, decision) : formatPassiveBatchText(state);
 		await db.trigger.ingest({
 			id: triggerId,
@@ -12478,7 +13894,7 @@ function createChatChannel(driver, deps) {
 			...decision ? { observerDecision: decision } : {}
 		};
 		await courier.record(driver.id, "trigger_meta", triggerId, meta);
-		await dispatchTriggerToInbox(thread, triggerId, bodyText, createdAt, false, fresh, true, state.chatId);
+		await dispatchTriggerToInbox(thread, triggerId, bodyText, createdAt, false, true, state.chatId);
 		return {
 			triggerId,
 			threadId: thread.id
@@ -13138,6 +14554,7 @@ function createChatChannel(driver, deps) {
 		};
 	}
 	async function tickPassiveFlush(nowMs = Date.now()) {
+		if (isPrivateOnly) return [];
 		if (!await isEnabled()) return [];
 		const config = await deps.loadConfig();
 		const buffered = await listBufferedChats(driver.id);
@@ -13180,7 +14597,24 @@ function createChatChannel(driver, deps) {
 				summary: await lookupTicketApproval(action.askId, driver.id)
 			};
 		}
-		const config = await deps.loadConfig();
+		const config = isPrivateOnly ? void 0 : await deps.loadConfig();
+		const administrators = isPrivateOnly ? [] : (await setting.load().catch(() => ({ administrators: [] }))).administrators;
+		if (action.senderId && action.chatId) {
+			const access = config ? checkUserAccess(config, action.senderId, administrators) : {
+				allowed: true,
+				denied: false,
+				isAdmin: true
+			};
+			const extracted = action.threadId ? extractChatScopeAndId(driver.id, action.threadId) : void 0;
+			await recordChatKnownMember(driver.id, {
+				senderId: action.senderId,
+				senderName: action.senderName || action.senderId,
+				scope: extracted?.scope ?? (isPrivateOnly ? "direct" : "group"),
+				chatId: action.chatId,
+				lastSeenAt: normalizeIsoTimestamp(action.createdAt),
+				...!access.allowed ? { lastDroppedReason: access.reason ?? "user_not_allowed" } : {}
+			});
+		}
 		return decideTicketApproval({
 			askId: action.askId,
 			decision: action.decision,
@@ -13221,8 +14655,12 @@ function createChatChannel(driver, deps) {
 			action: "ignored",
 			reason: "bot_message"
 		};
+		if (isPrivateOnly && message.scope !== "direct") return {
+			action: "ignored",
+			reason: "group_unsupported"
+		};
 		const config = await deps.loadConfig();
-		if (message.scope === "group" && !isGroupListened(config, message.chatId)) return {
+		if (!isPrivateOnly && message.scope === "group" && !isGroupListened(config, message.chatId)) return {
 			action: "ignored",
 			reason: "group_not_listened"
 		};
@@ -13232,68 +14670,74 @@ function createChatChannel(driver, deps) {
 		const effectiveMentioned = message.scope === "direct" || message.mentionedBot || quotedBot || Boolean(quotedAskRef);
 		const resolvedRef = defaultThreadRef(message);
 		const threadId = `${driver.id}:${resolvedRef.refId}`;
-		const actorLabel = message.senderName || message.senderId;
-		const access = checkUserAccess(config, message.senderId);
-		if (access.denied) {
-			await recordDrop("user_denied", actorLabel, threadId);
+		const administrators = isPrivateOnly ? [] : (await setting.load().catch(() => ({ administrators: [] }))).administrators;
+		const access = isPrivateOnly ? {
+			allowed: true,
+			denied: false,
+			role: "admin",
+			canDispatch: true
+		} : evaluateChatAccess(config, {
+			userId: message.senderId,
+			scope: message.scope,
+			chatId: message.chatId,
+			administrators
+		});
+		const actorLabel = access.account || message.senderName || message.senderId;
+		const seenAt = normalizeIsoTimestamp(message.createdAt);
+		await recordChatKnownMember(driver.id, {
+			senderId: message.senderId,
+			senderName: message.senderName || message.senderId,
+			scope: message.scope,
+			chatId: message.chatId,
+			...message.chatTitle ? { chatTitle: message.chatTitle } : {},
+			lastSeenAt: seenAt,
+			...!access.allowed ? { lastDroppedReason: access.reason ?? "user_not_allowed" } : {}
+		});
+		if (!access.allowed) {
+			const reason = access.reason ?? "user_not_allowed";
+			if (access.denied || effectiveMentioned) await recordDrop(reason, actorLabel, threadId, message.senderId);
+			if (effectiveMentioned) await sendRejectionReply(message, resolvedRef.refId, threadId, reason, signal);
 			return {
 				action: "dropped",
-				reason: "user_denied",
+				reason,
 				threadId
 			};
 		}
-		if (access.allowed) {
-			const answered = await tryResolveAnswerOrApproval(message, threadId, quotedIds, effectiveMentioned, config);
-			if (answered) {
-				if (message.text.trim()) {
-					const answeredAt = normalizeIsoTimestamp(message.createdAt);
-					await recordChatArchiveMessage(driver.id, message.chatId, {
-						messageId: message.messageId,
-						senderId: message.senderId,
-						senderName: actorLabel,
-						scope: message.scope,
-						mentionedBot: effectiveMentioned,
-						text: message.text,
-						createdAt: answeredAt,
-						...message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {},
-						...message.rootId ? { rootId: message.rootId } : {},
-						...message.parentId ? { parentId: message.parentId } : {},
-						...message.url ? { url: message.url } : {}
-					});
-					await recordChatRoomMeta(driver.id, {
-						chatId: message.chatId,
-						scope: message.scope,
-						...message.chatTitle ? { title: message.chatTitle } : {},
-						lastMessageAt: answeredAt,
-						lastMessagePreview: message.text,
-						lastSenderName: actorLabel
-					});
-				}
-				return answered;
+		const answered = await tryResolveAnswerOrApproval(message, threadId, quotedIds, effectiveMentioned, isPrivateOnly ? void 0 : config, access.canDispatch);
+		if (answered) {
+			if (message.text.trim()) {
+				const answeredAt = normalizeIsoTimestamp(message.createdAt);
+				await recordChatArchiveMessage(driver.id, message.chatId, {
+					messageId: message.messageId,
+					senderId: message.senderId,
+					senderName: actorLabel,
+					scope: message.scope,
+					mentionedBot: effectiveMentioned,
+					text: message.text,
+					createdAt: answeredAt,
+					...message.replyToMessageId ? { replyToMessageId: message.replyToMessageId } : {},
+					...message.rootId ? { rootId: message.rootId } : {},
+					...message.parentId ? { parentId: message.parentId } : {},
+					...message.url ? { url: message.url } : {}
+				});
+				await recordChatRoomMeta(driver.id, {
+					chatId: message.chatId,
+					scope: message.scope,
+					...message.chatTitle ? { title: message.chatTitle } : {},
+					lastMessageAt: answeredAt,
+					lastMessagePreview: message.text,
+					lastSenderName: actorLabel
+				});
 			}
+			return answered;
 		}
-		const hasActiveSubscription = (await db.ticketThread.listFollowers(threadId)).some((item) => ![
-			"done",
-			"completed",
-			"cancelled"
-		].includes(item.status));
-		if (effectiveMentioned || hasActiveSubscription) {
-			if (!access.allowed && effectiveMentioned) {
-				await recordDrop(access.reason ?? "user_not_allowed", actorLabel, threadId);
-				if (!hasActiveSubscription) return {
-					action: "dropped",
-					reason: access.reason ?? "user_not_allowed",
-					threadId
-				};
-			}
+		if (effectiveMentioned) {
 			const groupPolicy = message.scope === "group" ? resolveGroupPolicy(config, message.chatId) : void 0;
-			if (!hasActiveSubscription) {
-				if (!(message.scope === "direct" ? config.directEnabled : groupPolicy.directEnabled)) return {
-					action: "ignored",
-					reason: "direct_disabled",
-					threadId
-				};
-			}
+			if (!(isPrivateOnly ? true : message.scope === "direct" ? config.directEnabled : groupPolicy.directEnabled)) return {
+				action: "ignored",
+				reason: "direct_disabled",
+				threadId
+			};
 			const imagePaths = await landAttachments(message, signal);
 			const fullText = [message.text.trim(), formatLandedImageLines(imagePaths)].filter(Boolean).join("\n");
 			if (!fullText) return {
@@ -13358,8 +14802,6 @@ function createChatChannel(driver, deps) {
 				projectId
 			});
 			const triggerId = `${thread.id}:msg:${message.messageId}`;
-			const previous = await db.trigger.findById(triggerId);
-			const fresh = !previous || previous.mentioned === 0 && effectiveMentioned;
 			await db.trigger.ingest({
 				id: triggerId,
 				channelId: driver.id,
@@ -13380,10 +14822,11 @@ function createChatChannel(driver, deps) {
 				replyToMessageId: message.replyToMessageId,
 				chatId: message.chatId,
 				scope: message.scope,
-				senderId: message.senderId
+				senderId: message.senderId,
+				senderRole: access.role
 			};
 			await courier.record(driver.id, "trigger_meta", triggerId, meta);
-			await dispatchTriggerToInbox(thread, triggerId, fullText, createdAt, effectiveMentioned, fresh, false, message.chatId);
+			await dispatchTriggerToInbox(thread, triggerId, fullText, createdAt, effectiveMentioned, false, message.chatId);
 			return {
 				action: "triggered",
 				triggerId,
@@ -13606,11 +15049,14 @@ function createChatChannel(driver, deps) {
 					reason: "retry_pending"
 				};
 				for (const previous of await db.inbox.listOutgoing()) {
-					if (previous.id === row.id || previous.seq >= row.seq || previous.ticketId !== row.ticketId || previous.status === "done") continue;
-					if ((previous.threadId ?? (previous.triggerId ? (await db.trigger.findById(previous.triggerId))?.threadId : void 0)) === thread.id && !await courier.state(driver.id, thread.refId, `receipt:${previous.id}`)) return {
-						ok: false,
-						reason: "earlier_delivery_pending"
-					};
+					if (previous.id === row.id || previous.seq >= row.seq || previous.ticketId !== row.ticketId || previous.status !== "pending" || previous.deliveryError !== "publishing") continue;
+					if ((previous.threadId ?? (previous.triggerId ? (await db.trigger.findById(previous.triggerId))?.threadId : void 0)) === thread.id && !await courier.state(driver.id, thread.refId, `receipt:${previous.id}`)) {
+						await courier.blocked(row, "earlier_delivery_pending");
+						return {
+							ok: false,
+							reason: "earlier_delivery_pending"
+						};
+					}
 				}
 				if (row.status === "stalled" || row.deliveryError === "publishing") {
 					await courier.stall(row, "transport_unknown");
@@ -13967,4 +15413,4 @@ function createChatChannel(driver, deps) {
 		}
 	};
 }
-export { setting as A, now as B, latestTriggerStrength as C, addressedToBot as D, channel as E, array as F, ChannelError as G, record as H, cursorAt as I, digest as L, singlet as M, db as N, ticketAllowed as O, DSH_PLUGIN_HOME as P, escapeRegex as R, inbox as S, chat as T, text as U, number as V, timestamp as W, worktree as _, resolveEffectiveTicketPolicy as a, channelProxyEnvironment as b, extractChatScopeAndId as c, closeThread as d, recordThread as f, project as g, server as h, registerTicketApproval as i, defineService as j, roleModel as k, answerLines as l, archive as m, hasTicketApprovalGrant as n, isChatChannelId as o, worker as p, normalizeAndValidateTicketApproval as r, listChatChannelIds as s, consumeTicketApprovalGrant as t, bindThreads as u, devops as v, courier as w, session as x, shell as y, identity as z };
+export { roleModel as A, identity as B, latestTriggerStrength as C, channel as D, chat as E, DSH_PLUGIN_HOME as F, timestamp as G, number as H, array as I, ChannelError as K, cursorAt as L, defineService as M, singlet as N, addressedToBot as O, db as P, digest as R, inbox as S, courier as T, record as U, now as V, text as W, worktree as _, resolveEffectiveTicketPolicy as a, channelProxyEnvironment as b, extractChatScopeAndId as c, closeThread as d, recordThread as f, project as g, server as h, registerTicketApproval as i, setting as j, ticketAllowed as k, answerLines as l, archive as m, hasTicketApprovalGrant as n, isChatChannelId as o, worker as p, normalizeAndValidateTicketApproval as r, listChatChannelIds as s, consumeTicketApprovalGrant as t, bindThreads as u, devops as v, resolveChatTriggerAuthority as w, session as x, shell as y, escapeRegex as z };
