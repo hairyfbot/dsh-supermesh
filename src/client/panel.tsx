@@ -1,13 +1,13 @@
-import type { SegmentedTab } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { MenuEntry, SegmentedTab } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ReactNode } from 'react'
 import type { Page, TabKind } from '@/client/store'
-import { Button, SegmentedTabs, Switch as SwitchControl } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconChevronDownOutlineRegular, Menu, SegmentedTabs, Switch as SwitchControl } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useAsyncFn } from '@reause/core'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useId } from 'react'
+import { useId, useState } from 'react'
 import { Case, Switch } from 'react-if-lite'
-import { getApiSupermeshSetting, patchApiSupermeshSetting, putApiSupermeshSessionMain } from '@/client/apis'
+import { getApiSupermeshProject, getApiSupermeshSetting, patchApiSupermeshSetting, putApiSupermeshProjectIdSession, putApiSupermeshSessionMain } from '@/client/apis'
 import { keys } from '@/client/config/query-keys'
 import { useDshContext } from '@/client/hooks/use-dsh-context'
 import { useActions, useStore } from '@/client/hooks/use-store'
@@ -47,6 +47,24 @@ export function Panel(): ReactNode {
       ctx.uiWorkspace.openSession(result.sessionId as SessionId)
   })
   const client = useQueryClient()
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false)
+  const projects = useQuery({ queryKey: keys.project, queryFn: () => getApiSupermeshProject() })
+  const [openingProject, openProject] = useAsyncFn(async (projectId: string) => {
+    const navigation = ctx.layout.beginNavigation()
+    const result = await putApiSupermeshProjectIdSession({ id: encodeURIComponent(projectId) })
+    if (!result || typeof result.sessionId !== 'string' || !result.sessionId.trim())
+      throw new Error(result && 'message' in result && typeof result.message === 'string' ? result.message : t('openProjectSessionFailed'))
+    void client.invalidateQueries({ queryKey: keys.project })
+    if (!navigation.aborted)
+      ctx.uiWorkspace.openSession(result.sessionId as SessionId)
+  })
+  const availableProjects = [...(projects.data ?? [])]
+    .filter(project => project.available !== false)
+    .sort((left, right) => Number(Boolean(right.enabled)) - Number(Boolean(left.enabled)) || left.name.localeCompare(right.name))
+  const projectItems: MenuEntry[] = availableProjects.map(project => ({
+    id: project.id,
+    label: project.name,
+  }))
   const settings = useQuery({ queryKey: keys.setting, queryFn: () => getApiSupermeshSetting() })
   const togglePush = useMutation({
     mutationFn: (inboxPush: boolean) => patchApiSupermeshSetting({ inboxPush }),
@@ -73,12 +91,45 @@ export function Panel(): ReactNode {
               <span className="text-[13px] leading-5 text-(--dsw-alias-label-secondary)">{t('inboxPush')}</span>
               <SwitchControl checked={settings.data?.inboxPush ?? true} disabled={!settings.data || togglePush.isPending} label={t('inboxPush')} onChange={inboxPush => togglePush.mutate(inboxPush)} />
               <Button variant="outline" size="sm" disabled={opening.loading} onClick={() => void openMain()}>{t('openMainSession')}</Button>
+              <Menu
+                open={projectMenuOpen}
+                align="end"
+                portal
+                items={projectItems}
+                onClose={() => setProjectMenuOpen(false)}
+                onSelect={(projectId) => {
+                  setProjectMenuOpen(false)
+                  void openProject(projectId)
+                }}
+                anchor={(
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={openingProject.loading}
+                    aria-haspopup="menu"
+                    aria-expanded={projectMenuOpen}
+                    onClick={() => setProjectMenuOpen(open => !open)}
+                  >
+                    <span>{t('openProjectSession')}</span>
+                    <IconChevronDownOutlineRegular size={14} className={`flex-none text-(--dsw-alias-label-tertiary) transition-transform duration-120 ${projectMenuOpen ? 'rotate-180' : ''}`} />
+                  </Button>
+                )}
+              >
+                {projects.isLoading
+                  ? <p role="status" className="m-0 px-3 py-2 text-xs leading-5 text-(--dsw-alias-label-secondary)">{t('openProjectSessionLoading')}</p>
+                  : projects.error
+                    ? <p role="alert" className="m-0 px-3 py-2 text-xs leading-5 text-(--dsw-alias-state-error-primary)">{projects.error.message}</p>
+                    : availableProjects.length === 0
+                      ? <p className="m-0 px-3 py-2 text-xs leading-5 text-(--dsw-alias-label-secondary)">{t('openProjectSessionEmpty')}</p>
+                      : null}
+              </Menu>
             </div>
           </div>
           <div className="w-full min-w-0 overflow-x-auto"><SegmentedTabs size="sm" items={items} value={tab} onChange={navigate} label={t('tabsLabel')} className="w-fit" /></div>
         </header>
         <div id={`${tabsId}-${tab}-panel`} role="tabpanel" aria-labelledby={`${tabsId}-${tab}`} className="mt-6 flex w-full min-w-0 max-w-270 flex-none flex-col gap-6">
           {opening.error && <p role="alert">{opening.error.message}</p>}
+          {openingProject.error && <p role="alert">{openingProject.error.message}</p>}
           {settings.error && <p role="alert">{settings.error.message}</p>}
           {togglePush.error && <p role="alert">{t('inboxPushFailed')}</p>}
           <Switch value={page}>
