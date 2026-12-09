@@ -7,6 +7,7 @@ import * as supervisorTools from '@/ai/manager/tools/supervisor'
 import * as ticketTools from '@/ai/manager/tools/ticket'
 import * as workerTools from '@/ai/manager/tools/worker'
 import { definePreset } from '@/ai/preset'
+import { skill } from '@/service/skill'
 
 export const manager = definePreset({
   id: 'manager',
@@ -43,7 +44,12 @@ export const manager = definePreset({
     plugins.agentInstructions,
     plugins.compaction,
     plugins.commandGoal,
-    plugins.skillFilesystem,
+    {
+      ...plugins.skillFilesystem,
+      config: {
+        customSkillDirs: skill.roots('manager'),
+      },
+    },
     plugins.timeContext,
     plugins.toolBash,
     plugins.toolExecutorPtc,
