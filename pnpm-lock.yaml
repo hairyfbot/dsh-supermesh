@@ -258,8 +258,8 @@ catalogs:
       specifier: ^0.3.3
       version: 0.3.3
     dsh-unified-model:
-      specifier: ^0.1.0
-      version: 0.1.0
+      specifier: ^0.1.1
+      version: 0.1.1
     qrcode:
       specifier: ^1.5.4
       version: 1.5.4
@@ -310,7 +310,7 @@ importers:
         version: 0.3.3
       dsh-unified-model:
         specifier: catalog:utils
-        version: 0.1.0(@deepseek-ai/cordis@4.0.5)(@deepseek-ai/dsh-host-webserver@0.2.2-rc.2(@deepseek-ai/cordis@4.0.5))(@earendil-works/pi-ai@1.8.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(undici@8.11.2)(ws@8.21.3)(zod@4.6.6))(@genapi/shared@4.1.4)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@6.0.3)
+        version: 0.1.1(@deepseek-ai/cordis@4.0.5)(@deepseek-ai/dsh-host-webserver@0.2.2-rc.2(@deepseek-ai/cordis@4.0.5))(@earendil-works/pi-ai@1.8.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(undici@8.11.2)(ws@8.21.3)(zod@4.6.6))(@genapi/shared@4.1.4)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@6.0.3)
       h3:
         specifier: catalog:http
         version: 2.0.8
@@ -3263,8 +3263,8 @@ packages:
     resolution: {integrity: sha512-3JzKo+4w174OF7pdxS7xVKc9eakG0h0ev+aQ2iCDlF6E9fgu/pGNXnzdJtIbWQWr9mnuZkXh6/iQHCgr7j4m/w==}
     engines: {dsh: '>=0.2.1-alpha.1', node: '>=22.18.0'}
 
-  dsh-unified-model@0.1.0:
-    resolution: {integrity: sha512-yuZoIQ3ko4Xck7A87XeVZO9wj71VKFyfVr8yNe4qtdSTgL3JBnN8/Jih1MfsrDV2fMa+BmN32a3H4fTbGN2CMA==}
+  dsh-unified-model@0.1.1:
+    resolution: {integrity: sha512-+3KiiZd+Mh5wqWiveNRCLfFKHG4m5m78HDnrmnrSMOXsGJHXAM+0P/Fu6Vyy0LoM9ROBTPfSSSeqDw/wRsqVrw==}
     engines: {node: '>=22.18.0'}
     peerDependencies:
       '@deepseek-ai/dsh': '>=0.2.2-rc.1'
@@ -8249,7 +8249,7 @@ snapshots:
       postcss: 8.5.20
       tailwindcss: 4.3.3
 
-  dsh-unified-model@0.1.0(@deepseek-ai/cordis@4.0.5)(@deepseek-ai/dsh-host-webserver@0.2.2-rc.2(@deepseek-ai/cordis@4.0.5))(@earendil-works/pi-ai@1.8.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(undici@8.11.2)(ws@8.21.3)(zod@4.6.6))(@genapi/shared@4.1.4)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@6.0.3):
+  dsh-unified-model@0.1.1(@deepseek-ai/cordis@4.0.5)(@deepseek-ai/dsh-host-webserver@0.2.2-rc.2(@deepseek-ai/cordis@4.0.5))(@earendil-works/pi-ai@1.8.0(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(undici@8.11.2)(ws@8.21.3)(zod@4.6.6))(@genapi/shared@4.1.4)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@6.0.3):
     dependencies:
       dsh-h3: 0.2.2(@deepseek-ai/cordis@4.0.5)(@deepseek-ai/dsh-host-webserver@0.2.2-rc.2(@deepseek-ai/cordis@4.0.5))(@genapi/shared@4.1.4)(typescript@6.0.3)
       dsh-taiwind: 0.3.3
