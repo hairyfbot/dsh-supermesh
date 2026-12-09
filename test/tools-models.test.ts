@@ -156,6 +156,15 @@ describe('reply dedupe across roles', () => {
     expect(await models.inbox.repliedByOther('thread-1', 'trigger-1', 'main')).toBe(true)
     expect(await models.inbox.repliedByOther('thread-1', 'trigger-1', 'project')).toBe(false)
   })
+
+  it('a reply that never reached the channel releases the trigger to another role', async () => {
+    await models.trigger.ingest({ id: 'trigger-1', channelId: 'github', threadId: 'thread-1', kind: 'comment', actorName: 'hairyf', text: '修一下', url: 'https://github.com/org/p1/issues/1#issuecomment-1', at: now })
+    const failed = await models.inbox.enqueue({ type: 'user', origin: 'project', kind: 'notice', triggerId: 'trigger-1', threadId: 'thread-1', message: '已提交 PR' })
+    await models.inbox.markStalled(failed.id, 'transport_unknown')
+    expect(await models.inbox.repliedByOther('thread-1', 'trigger-1', 'main')).toBe(false)
+    const retried = await models.inbox.enqueue({ type: 'user', origin: 'main', kind: 'notice', triggerId: 'trigger-1', threadId: 'thread-1', message: '已提交 PR，补发一次' })
+    expect(retried).toMatchObject({ status: 'pending', origin: 'main' })
+  })
 })
 
 describe('queue and project boundary regressions', () => {

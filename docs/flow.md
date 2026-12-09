@@ -322,7 +322,8 @@ flowchart LR
 不能按「有没有 answer」扫：答案一写下就是 `done`，那样每一轮都会把历史上答过的 ask 重投一遍。
 
 对外回复彻底送不出去（重试到上限转 `stalled`）时会另投一条 `supermesh:reply-failed:<id>` 邮件
-给它的编排：`reply_channel` 只回 `queued`，人不会知道那条评论其实没发出去。
+给它的编排：`reply_channel` 只回 `queued`，人不会知道那条评论其实没发出去。这条 `stalled` 的回复
+也不再占住触发，另一个角色可以重新补发。
 
 ### 已读与顺序
 

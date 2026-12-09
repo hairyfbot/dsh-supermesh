@@ -155,7 +155,8 @@ export class Inbox extends Model<DB, 'inbox'> {
    * 这条触发上是否已经有别的角色说过话。
    *
    * 提问不算占位：escalate 出去的提问还在等人回答，后面必然要跟一条结果，两者语义不同，都该出现。
-   * 只有已经说出口的结论才占住这次事件。
+   * 只有仍可能送达或已经送达的结论才占住这次事件；投递失败转 stalled 的行从未发出，
+   * 继续占位会让另一个角色再也补不上这条结果。
    */
   async repliedByOther(threadId: string, triggerId: string, role: InboxOrigin): Promise<boolean> {
     const row = await this.db
@@ -165,6 +166,7 @@ export class Inbox extends Model<DB, 'inbox'> {
       .where('triggerId', '=', triggerId)
       .where('type', '=', 'user')
       .where('kind', '=', 'notice')
+      .where('status', '!=', 'stalled')
       .where('origin', '!=', role)
       .executeTakeFirst()
     return row !== undefined
