@@ -15594,6 +15594,7 @@ function Agents({ onNotice }) {
 								children: t("settingAgentsObserverReset")
 							}),
 							/* @__PURE__ */ (0, react_jsx_runtime.jsx)(dsh_unified_model.ModelSelect, {
+								variant: "outline",
 								catalog: catalogue,
 								value: entry,
 								pending: null,

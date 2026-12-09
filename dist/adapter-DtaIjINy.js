@@ -1735,8 +1735,8 @@ var Worker = class Worker extends Model {
 	async findById(id) {
 		return this.db.selectFrom("worker").selectAll().where("id", "=", id).executeTakeFirst();
 	}
-	async listRecent(limit = 100) {
-		return this.db.selectFrom("worker").selectAll().orderBy("createdAt", "desc").orderBy("id").limit(Math.max(1, Math.min(1e3, limit))).execute();
+	async listSessionIds() {
+		return (await this.db.selectFrom("worker").select("id").execute()).map((row) => row.id);
 	}
 	async listQueued() {
 		return this.db.selectFrom("worker").selectAll().where("status", "=", "queued").orderBy("createdAt").execute();
@@ -9295,7 +9295,7 @@ const devops = defineService({
 	save(kind, patch) {
 		if (isChatChannelId(kind)) return channel.serialize(() => chat.saveConfig(kind, patch));
 		return channel.serialize(() => save(kind, patch)).then(async (view) => {
-			const { shell } = await import("./shell-C64DXH99.js");
+			const { shell } = await import("./shell-DptOib8N.js");
 			await shell.refresh();
 			return view;
 		});
@@ -9303,7 +9303,7 @@ const devops = defineService({
 	removeCredentials(kind) {
 		if (isChatChannelId(kind)) return channel.serialize(() => chat.removeCredentials(kind));
 		return channel.serialize(() => removeCredentials(kind)).then(async (view) => {
-			const { shell } = await import("./shell-C64DXH99.js");
+			const { shell } = await import("./shell-DptOib8N.js");
 			await shell.refresh();
 			return view;
 		});
@@ -10618,11 +10618,11 @@ var session_open_post_default = defineHandler(async () => {
 });
 // src/server/routes/session.role.get.ts
 var session_role_get_default = defineHandler(async () => {
-	const [mainSessionId, projects, supervisors, workers] = await Promise.all([
+	const [mainSessionId, projects, supervisors, workerSessionIds] = await Promise.all([
 		orchestratorId(() => storage.getItem("orchestrator.id")),
 		db.project.listAll(),
 		db.supervisor.listByStatus("active"),
-		db.worker.listRecent()
+		db.worker.listSessionIds()
 	]);
 	return { sessions: [
 		...mainSessionId ? [{
@@ -10637,8 +10637,8 @@ var session_role_get_default = defineHandler(async () => {
 			sessionId: supervisor.sessionId,
 			role: "supervisor"
 		}] : []),
-		...workers.map((worker) => ({
-			sessionId: worker.id,
+		...workerSessionIds.map((sessionId) => ({
+			sessionId,
 			role: "worker"
 		}))
 	] };

@@ -195,6 +195,7 @@ export function Agents({ onNotice }: { onNotice: () => void }): ReactNode {
                 </Button>
               )}
               <ModelSelect
+                variant="outline"
                 catalog={catalogue}
                 value={entry}
                 pending={null}
