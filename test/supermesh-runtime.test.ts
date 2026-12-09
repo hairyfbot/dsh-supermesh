@@ -108,6 +108,8 @@ describe('supermesh services composed with the installed official runtime', () =
     ['sendDelivery', 'running sessions steer at the next step while idle sessions and explicit queues open a new turn'],
     ['inboxPushToggle', 'turning Inbox push off stops only the notice while mail stays readable, and turning it back on pushes exactly one notice'],
     ['trustedHostOrigin', 'authorize delegates Host/Origin trust and owner authentication to connection.admit so configured trustedHosts succeed'],
+    ['roleSkills', 'manager loads only triage/review/simplify, worker loads create-pr with references, and orchestrator loads none of them'],
+    ['routeToProjectWorkflow', 'main routes repo-level workflows directly to the project orchestrator without creating a ticket while keeping admission boundaries and session reuse'],
   ])('%s: %s', async (name) => {
     const output = await runCase(name)
     expect(output).toContain(`SUPERMESH_RUNTIME_PASS ${name} DSH=`)

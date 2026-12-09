@@ -80,6 +80,31 @@ export const openSupermeshMainSession: BrowserCommand<[], { sessionId: string, p
   return { sessionId: result.sessionId, panelSessionId: panel.mainSessionId, errors: session.errors() }
 }
 
+export const openSupermeshProjectSessionEmptyMenu: BrowserCommand<[], { emptyText: string, errors: string[] }> = async (context) => {
+  const session = sessions.get(context.sessionId)
+  const page = session?.page
+  if (!session || !page)
+    throw new Error('DSH page must be opened first')
+  const preview = page.getByRole('dialog', { name: /^(?:预览版说明|Preview notice)$/iu })
+  if (!session.previewDismissed) {
+    await preview.getByRole('button', { name: /^(?:继续|Continue)$/u }).click()
+    await preview.waitFor({ state: 'hidden' })
+    session.previewDismissed = true
+  }
+  await page.getByRole('button', { name: 'Supermesh', exact: true }).click()
+  const trigger = page.getByRole('button', { name: /^(?:打开项目会话|Open project session)$/u })
+  await trigger.waitFor({ state: 'visible' })
+  await trigger.click()
+  const menu = page.getByRole('menu')
+  await menu.waitFor({ state: 'visible' })
+  const empty = menu.getByText(/^(?:暂无项目|No projects yet)$/u)
+  await empty.waitFor({ state: 'visible' })
+  const emptyText = (await empty.textContent())?.trim() ?? ''
+  await page.keyboard.press('Escape')
+  await menu.waitFor({ state: 'hidden' })
+  return { emptyText, errors: session.errors() }
+}
+
 export const getDshErrors: BrowserCommand<[], string[]> = async (context) => {
   const session = sessions.get(context.sessionId)
   if (!session?.page)

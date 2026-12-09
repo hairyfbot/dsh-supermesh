@@ -12,7 +12,7 @@ export const ask_user = defineTool({
     question: {
       type: 'string',
       required: true,
-      description: '要人回答的问题。写成人类听得懂的一句话，不要带技术黑话。',
+      description: '要人回答的问题。涉及范围、验收或取舍时，按提问协议整理成「2-4 个选项 + (Recommended) 推荐项」一次问完，写成人类听得懂的话，不要带技术黑话。',
     },
     triggerId: {
       type: 'string',

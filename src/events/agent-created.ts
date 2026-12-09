@@ -7,6 +7,7 @@ import { inbox } from '@/service/inbox'
 import { roleModel } from '@/service/role-model'
 import { session } from '@/service/session'
 import { setting } from '@/service/setting'
+import { skill } from '@/service/skill'
 
 export async function handleAgentCreated(ctx: Context, agent: Agent): Promise<undefined> {
   const role = await session.attach(agent)
@@ -23,6 +24,9 @@ export async function handleAgentCreated(ctx: Context, agent: Agent): Promise<un
       ]
       return () => disposers.forEach(dispose => dispose())
     }, 'supermesh:worker-runtime'), 'supermesh:agent-worker')
+    await ctx.effect(async function* () {
+      yield await agent.ctx.effect(() => skill.installRole(agent.ctx, 'worker'), 'supermesh:worker-skills')
+    }, 'supermesh:agent-worker-skills')
   }
   else {
     const id = ctx.agentPresets.composedPreset(agent.ctx)

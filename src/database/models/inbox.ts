@@ -172,6 +172,18 @@ export class Inbox extends Model<DB, 'inbox'> {
     return row !== undefined
   }
 
+  async isRoutedToProject(projectId: string, triggerId: string): Promise<boolean> {
+    const row = await this.db
+      .selectFrom('inbox')
+      .select('id')
+      .where('type', '=', 'project')
+      .where('origin', '=', 'main')
+      .where('projectId', '=', projectId)
+      .where('triggerId', '=', triggerId)
+      .executeTakeFirst()
+    return row !== undefined
+  }
+
   async enqueue(value: Pick<Insertable<DB['inbox']>, 'type' | 'origin' | 'kind' | 'message'> & Partial<Insertable<DB['inbox']>>): Promise<Selectable<DB['inbox']>> {
     if (!['user', 'main', 'project', 'supervisor'].includes(value.type))
       throw new Error('invalid_inbox_recipient')

@@ -19,7 +19,7 @@ export const create_ticket = defineTool({
     title: {
       type: 'string',
       required: true,
-      description: '一句话说清要做什么，用发起方的语言。不要加需求、验收标准或实现建议。',
+      description: '一句话说清目标，用发起方的语言，不要附实现方案。',
     },
     projectId: {
       type: 'string',
@@ -34,7 +34,7 @@ export const create_ticket = defineTool({
     },
     description: {
       type: 'string',
-      description: '需求正文，没有就省略。',
+      description: '只写目标与约束，并把分诊结论、已确认的取舍和相关上下文随票带走，让项目编排不用重新猜；不写实现方案。没有可省略。',
     },
     triggerId: {
       type: 'string',

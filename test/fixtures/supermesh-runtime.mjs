@@ -53,6 +53,7 @@ const caseName = process.argv[2]
 // 只有需要真实工作树的用例才挂官方 worktree 服务：其余用例保持最小装配，
 // 免得沙箱策略等新服务改变它们正在验证的行为。
 const worktreeCases = new Set(['workerDispatchWorktree', 'workerDispatchFailure', 'workerRedispatch', 'workerRestartBeforeDispatch'])
+const skillCases = new Set(['roleSkills'])
 let runtime
 
 async function start() {
@@ -108,6 +109,11 @@ async function start() {
           ['dsh-experimental-worktree', {}],
         ]
       : [],
+    ...skillCases.has(caseName)
+      ? [
+          ['dsh-skill', {}],
+        ]
+      : [],
   ]
   try {
     const fibers = []
@@ -120,8 +126,14 @@ async function start() {
       assert.equal(fiber.state, 2, `${name} must activate using real official services`)
     }
     const { default: AgentPreset } = await import('@deepseek-ai/dsh-agent-preset')
-    for (const id of ['standard', 'ptc', ...roles])
-      await ctx.plugin(AgentPreset, { id, plugins: [] })
+    const { skill } = await import('@/service/skill.ts')
+    for (const id of ['standard', 'ptc', ...roles]) {
+      const plugins = skillCases.has(caseName) && id === 'manager'
+        ? [{ id: 'skill-filesystem', name: '@deepseek-ai/dsh-skill-filesystem', config: { customSkillDirs: skill.roots('manager') } }]
+        : []
+      await ctx.plugin(AgentPreset, { id, plugins })
+    }
+    const disposeSkills = skillCases.has(caseName) ? await skill.install(ctx) : () => undefined
     await loader.await()
     const unregister = roles.map(id => session.register(id))
     const release = server(ctx, { admit: event => ctx.connection.admit({ headers: event.req.headers }) })
@@ -155,6 +167,7 @@ async function start() {
         await stopWorker()
         await ctx.sessionPersistence.flush()
         await release()
+        disposeSkills()
         for (const dispose of unregister) dispose()
         assert.equal(webServer.port, undefined, 'the real WebServer must never listen')
         await ctx.fiber.dispose()
@@ -1640,6 +1653,141 @@ const cases = {
     const crossOrigin = await call({ host: 'assistant.example.com', origin: 'https://evil.example.com', cookie: trustedCookie })
     assert.equal(crossOrigin.status, 403)
     assert.equal((await crossOrigin.json()).message, 'origin_denied')
+  },
+  async roleSkills() {
+    const { scopeOf } = await import('@deepseek-ai/dsh-scope')
+    await db.channel.saveConfiguration('github', 'GitHub', 'https://github.com', false, { commitName: 'Supermesh bot', commitEmail: 'bot@example.invalid' }, { name: 'hairyfbot', avatar: null })
+    const p = await project('skills-project')
+    const mainId = await session.create('main', {})
+    const managerId = await session.create('project', { projectId: p.id })
+    const main = await session.activate(mainId)
+    const manager = await session.activate(managerId)
+
+    await db.ticket.create({ id: 'T-SK-1', projectId: p.id, channelId: 'github', title: 'Skill check', status: 'queued', createdAt: now, updatedAt: now })
+    const workerRow = await db.worker.queue('T-SK-1', p.id, 'dsh/skill-check')
+    await session.create('worker', { sessionId: workerRow.id, ticketId: 'T-SK-1', projectId: p.id, directory: p.directory })
+    const worker = await session.activate(workerRow.id)
+
+    const [mainSkills, managerSkills, workerSkills] = await Promise.all([
+      runtime.ctx.skills.list({ scope: scopeOf(main.ctx), cwd: p.directory }),
+      runtime.ctx.skills.list({ scope: scopeOf(manager.ctx), cwd: p.directory }),
+      runtime.ctx.skills.list({ scope: scopeOf(worker.ctx), cwd: p.directory }),
+    ])
+    const names = list => list.map(item => item.name)
+
+    for (const required of ['triage', 'review', 'simplify']) {
+      assert.ok(names(managerSkills).includes(required), `manager must load ${required}`)
+      assert.ok(!names(mainSkills).includes(required), `orchestrator must not load ${required}`)
+      assert.ok(!names(workerSkills).includes(required), `worker must not load ${required}`)
+      const loaded = await runtime.ctx.skills.get(required, { scope: scopeOf(manager.ctx), cwd: p.directory })
+      assert.equal(loaded?.name, required)
+      assert.equal(loaded?.invocation.modelInvocable, true)
+      assert.equal(loaded?.invocation.userInvocable, true)
+    }
+
+    assert.ok(names(workerSkills).includes('create-pr'), 'worker must load create-pr')
+    assert.ok(!names(mainSkills).includes('create-pr'), 'orchestrator must not load create-pr')
+    assert.ok(!names(managerSkills).includes('create-pr'), 'manager must not load create-pr')
+    const createPr = await runtime.ctx.skills.get('create-pr', { scope: scopeOf(worker.ctx), cwd: p.directory })
+    assert.equal(createPr?.name, 'create-pr')
+    assert.equal(createPr?.invocation.modelInvocable, true)
+    assert.equal(createPr?.invocation.userInvocable, true)
+    assert.equal(createPr?.resourceBase?.kind, 'directory')
+    assert.equal(existsSync(join(createPr.resourceBase.path, 'references', 'pr-body.md')), true)
+    assert.equal(existsSync(join(createPr.resourceBase.path, 'references', 'visual-evidence.md')), true)
+  },
+  async routeToProjectWorkflow() {
+    const { setting } = await import('@/service/setting.ts')
+    await setting.save({ administrators: ['alice'], inferred: 'observe' })
+    await db.channel.saveConfiguration('github', 'GitHub', 'https://github.com', false, { commitName: 'Supermesh bot', commitEmail: 'bot@example.invalid' }, { name: 'hairyfbot', avatar: null })
+    const enabled = await project('route-enabled', true)
+    const disabled = await project('route-disabled', false)
+    const mainId = await session.create('main', {})
+    const main = await session.activate(mainId)
+    const managerId = await session.create('project', { projectId: enabled.id })
+    const manager = await session.activate(managerId)
+
+    await db.thread.record({
+      id: 'github:org/route:10',
+      channelId: 'github',
+      projectId: null,
+      refId: 'org/route:10',
+      kind: 'issue',
+      title: 'Triage backlog',
+      url: 'https://github.com/org/route/issues/10',
+      createdAt: now,
+      updatedAt: now,
+      triagedAt: null,
+    })
+    await db.trigger.ingest({
+      id: 'github:org/route:10:comment:1',
+      channelId: 'github',
+      threadId: 'github:org/route:10',
+      kind: 'comment',
+      actorName: 'alice',
+      human: 1,
+      mentioned: 0,
+      text: 'inferred candidate',
+      url: 'https://github.com/org/route/issues/10#issuecomment-1',
+      at: now,
+      ref: null,
+    })
+    const inferredDenied = await runtime.ctx.tools.execute({
+      calls: [{ type: 'tool-call', id: 'call-route-inferred', name: 'route_to_project', arguments: JSON.stringify({ projectId: enabled.id, workflow: 'triage', message: '整理 issue', threadId: 'github:org/route:10', triggerId: 'github:org/route:10:comment:1' }) }],
+      signal: AbortSignal.timeout(15000),
+      agent: main,
+    })
+    assert.equal(inferredDenied.results[0].result.isError, true, 'inferred trigger must be rejected when inferred != auto')
+
+    const disabledDenied = await runtime.ctx.tools.execute({
+      calls: [{ type: 'tool-call', id: 'call-route-disabled', name: 'route_to_project', arguments: JSON.stringify({ projectId: disabled.id, workflow: 'review', message: '审 PR' }) }],
+      signal: AbortSignal.timeout(15000),
+      agent: main,
+    })
+    assert.equal(disabledDenied.results[0].result.isError, true, 'disabled project must be rejected')
+
+    await db.trigger.ingest({
+      id: 'github:org/route:10:comment:2',
+      channelId: 'github',
+      threadId: 'github:org/route:10',
+      kind: 'comment',
+      actorName: 'alice',
+      human: 1,
+      mentioned: 1,
+      text: '@bot 请帮我 triage 仓库的 open issues',
+      url: 'https://github.com/org/route/issues/10#issuecomment-2',
+      at: new Date(Date.now() + 1000).toISOString(),
+      ref: null,
+    })
+    const routed = await runtime.ctx.tools.execute({
+      calls: [{ type: 'tool-call', id: 'call-route-ok', name: 'route_to_project', arguments: JSON.stringify({ projectId: enabled.id, workflow: 'triage', message: '分诊结论：仓库级整理，请走 triage 工作流', threadId: 'github:org/route:10', triggerId: 'github:org/route:10:comment:2' }) }],
+      signal: AbortSignal.timeout(15000),
+      agent: main,
+    })
+    assert.equal(routed.results[0].result.isError, false, `route_to_project must succeed: ${JSON.stringify(routed.results[0].result)}`)
+    assert.equal((await db.ticket.listFiltered({ projectId: enabled.id })).length, 0, 'routing a project workflow must not create a ticket')
+
+    const mailbox = await inbox.read(managerId)
+    assert.equal(mailbox.messages.length, 1)
+    assert.match(mailbox.messages[0].title, /\[workflow:triage\]/)
+    assert.equal(mailbox.messages[0].triggerId, 'github:org/route:10:comment:2')
+
+    // 项目编排即使话题尚未写 projectId，也能回复主编排显式路由过来的 triggerId。
+    await runtime.ctx.tools.execute({
+      calls: [{ type: 'tool-call', id: 'call-read-routed', name: 'read_channel', arguments: JSON.stringify({ resource: 'thread/github:org/route:10', view: 'meta' }) }],
+      signal: AbortSignal.timeout(15000),
+      agent: manager,
+    })
+    const replied = await runtime.ctx.tools.execute({
+      calls: [{ type: 'tool-call', id: 'call-reply-routed', name: 'reply_channel', arguments: JSON.stringify({ triggerId: 'github:org/route:10:comment:2', text: '收到，开始按 triage 流程整理仓库 open issues。' }) }],
+      signal: AbortSignal.timeout(15000),
+      agent: manager,
+    })
+    assert.equal(replied.results[0].result.isError, false, `project orchestrator must be able to reply on routed trigger: ${JSON.stringify(replied.results[0].result)}`)
+
+    // 复用项目会话：再次调用 session.create('project', { projectId }) 返回同一个会话 ID。
+    const reopened = await session.create('project', { projectId: enabled.id })
+    assert.equal(reopened, managerId, 'opening an existing project orchestrator session must reuse it')
   },
 }
 

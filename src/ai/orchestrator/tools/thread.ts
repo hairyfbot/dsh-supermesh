@@ -1,8 +1,11 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { hasTicketApprovalGrant, isChatChannelId } from '@/channel/chat'
+import { ticketAllowed } from '@/channel/_shared/admission'
+import { consumeTicketApprovalGrant, hasTicketApprovalGrant, isChatChannelId, resolveEffectiveTicketPolicy } from '@/channel/chat'
 import { db } from '@/database'
 import { latestTriggerStrength } from '@/service/admission'
+import { chat } from '@/service/chat'
 import { session } from '@/service/session'
+import { setting } from '@/service/setting'
 
 export const triage_thread = defineTool({
   name: 'triage_thread',
@@ -170,5 +173,125 @@ export const unlink_thread = defineTool({
     const ticket = (await db.ticket.findById(args.ticketId))!
     await db.inbox.enqueue({ type: 'project', projectId: ticket.projectId, origin: 'main', kind: 'notice', ticketId: ticket.id, threadId: args.threadId, message: args.reason })
     return JSON.stringify({ unlinked: true })
+  },
+})
+
+export const route_to_project = defineTool({
+  name: 'route_to_project',
+  description: '把仓库级整理（triage）、PR 评审（review）、改动简化（simplify）等既有工作流请求直接路由给目标项目编排，不额外建票。须核实项目已启用并遵守与建票相同的准入与权限边界。',
+  parameters: {
+    projectId: {
+      type: 'string',
+      required: true,
+      description: '目标已启用项目的 id。',
+    },
+    workflow: {
+      type: 'string',
+      enum: ['triage', 'review', 'simplify'],
+      description: '建议项目编排执行的内置工作流；省略表示一般项目级请求。',
+    },
+    title: {
+      type: 'string',
+      description: '一行摘要；省略时优先取关联话题标题。',
+    },
+    message: {
+      type: 'string',
+      required: true,
+      description: '分诊结论、目标、范围与约束，以及相关上下文（不写实现方案）。',
+    },
+    threadId: {
+      type: 'string',
+      description: '关联话题 id，便于项目编排读取原上下文。',
+    },
+    triggerId: {
+      type: 'string',
+      description: '引起本次路由的触发 id，便于项目编排读取原触发并在需要时通过 reply_channel 回复。',
+    },
+  },
+  output: {
+    schema: { type: 'string', description: '入队到项目编排收件箱的记录。' },
+    render: (_args, value) => [{ type: 'text', text: value }],
+  },
+  execute: async (args, exec) => {
+    const identity = await session.resolve(exec.agent?.session.id ?? '')
+    if (!identity)
+      throw new Error('当前会话没有 Supermesh 身份')
+    if (identity.role !== 'main')
+      throw new Error('仅主编排可调用')
+
+    const project = await db.project.findById(args.projectId)
+    if (!project)
+      throw new Error('项目不存在')
+    if (!project.enabled)
+      throw new Error('项目未启用，不能路由工作流')
+
+    const trigger = args.triggerId ? await db.trigger.findById(args.triggerId) : undefined
+    if (args.triggerId && !trigger)
+      throw new Error('触发不存在')
+
+    const resolvedThreadId = args.threadId ?? trigger?.threadId
+    const thread = resolvedThreadId ? await db.thread.findById(resolvedThreadId) : undefined
+    if (args.threadId && !thread)
+      throw new Error('话题不存在')
+    if (trigger && args.threadId && trigger.threadId !== args.threadId)
+      throw new Error('触发不属于指定话题')
+
+    let consumeChatApproval: { channelId: Parameters<typeof consumeTicketApprovalGrant>[0], triggerId: string, threadId: string } | null = null
+    if (trigger || thread) {
+      const admission = await latestTriggerStrength(thread ? [thread.id] : [], trigger?.id)
+      if (admission) {
+        const admittedTrigger = await db.trigger.findById(admission.triggerId)
+        const admittedThread = admittedTrigger
+          ? await db.thread.findById(admittedTrigger.threadId)
+          : thread
+
+        if (admittedThread?.kind === 'chat' && isChatChannelId(admittedThread.channelId)) {
+          if (Boolean(admittedTrigger?.mentioned) && admission.strength !== 'self') {
+            if (admission.strength !== 'explicit')
+              throw new Error(`触发 ${admission.triggerId} 的发送者不是管理员，没有派活与路由工作流权限：只能正常聊天或礼貌婉拒。`)
+          }
+          else if (admission.strength !== 'self') {
+            const policy = await resolveEffectiveTicketPolicy(admittedThread.channelId, admittedThread.id, id => chat.loadConfig(id))
+            if (policy === 'require_approval') {
+              const granted = await hasTicketApprovalGrant(admittedThread.channelId, {
+                triggerId: admission.triggerId,
+                threadId: admittedThread.id,
+              })
+              if (!granted)
+                throw new Error(`触发 ${admission.triggerId} 来自群聊被动监听（inferred），当前策略为 require_approval，未经人工确认不能直接路由给项目编排。`)
+              consumeChatApproval = {
+                channelId: admittedThread.channelId,
+                triggerId: admission.triggerId,
+                threadId: admittedThread.id,
+              }
+            }
+          }
+        }
+        else if (!ticketAllowed(admission.strength, (await setting.load()).inferred)) {
+          throw new Error(`触发 ${admission.triggerId} 没有 @ bot，只是 inferred 候选，当前 inferred 模式不是 auto：只能做分诊记录，不能路由给项目编排执行。`)
+        }
+      }
+    }
+
+    const prefix = args.workflow ? `[workflow:${args.workflow}] ` : ''
+    const row = await db.inbox.enqueue({
+      type: 'project',
+      projectId: project.id,
+      origin: 'main',
+      kind: 'notice',
+      title: `${prefix}${args.title?.trim() || thread?.title || '项目工作流'}`,
+      message: args.message,
+      threadId: thread?.id ?? null,
+      triggerId: trigger?.id ?? null,
+    })
+
+    if (consumeChatApproval) {
+      await consumeTicketApprovalGrant(consumeChatApproval.channelId, {
+        triggerId: consumeChatApproval.triggerId,
+        threadId: consumeChatApproval.threadId,
+      })
+    }
+
+    return JSON.stringify(row)
   },
 })
