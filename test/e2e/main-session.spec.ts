@@ -4,6 +4,7 @@ import { commands } from 'vitest/browser'
 declare module 'vitest/browser' {
   interface BrowserCommands {
     openSupermeshMainSession: () => Promise<{ sessionId: string, panelSessionId: unknown, errors: string[] }>
+    openSupermeshProjectSessionEmptyMenu: () => Promise<{ emptyText: string, errors: string[] }>
   }
 }
 
@@ -26,5 +27,11 @@ describe('supermesh main session in an isolated official DSH instance', () => {
     expect(second.sessionId).toBe(first.sessionId)
     expect(second.panelSessionId).toBe(first.sessionId)
     expect(second.errors).toEqual([])
+  })
+
+  it('shows an empty state menu for open project session when no projects exist', async () => {
+    const result = await commands.openSupermeshProjectSessionEmptyMenu()
+    expect(result.emptyText).toMatch(/^(?:暂无项目|No projects yet)$/u)
+    expect(result.errors).toEqual([])
   })
 })

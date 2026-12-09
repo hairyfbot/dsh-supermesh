@@ -269,4 +269,42 @@ describe('terminal ticket state', () => {
     expect(await models.ticket.setPausedIfOpen(ticketId, false, now)).toBeUndefined()
     expect(await models.ticket.findById(ticketId)).toMatchObject({ status: 'done', paused: 1 })
   })
+
+  it('isRoutedToProject matches only main-originated project routes for the exact project and trigger', async () => {
+    await models.trigger.ingest({
+      id: 'trig-route-1',
+      channelId: 'github',
+      threadId: 'thread-1',
+      kind: 'comment',
+      actorName: 'alice',
+      human: 1,
+      mentioned: 1,
+      text: '@bot triage issues',
+      url: 'https://github.com/org/p1/issues/1#issuecomment-1',
+      at: now,
+      ref: null,
+    })
+    expect(await models.inbox.isRoutedToProject('p1', 'trig-route-1')).toBe(false)
+    await models.inbox.enqueue({
+      id: 'route-system-1',
+      type: 'project',
+      projectId: 'p1',
+      origin: 'system',
+      kind: 'notice',
+      message: 'system notice',
+      triggerId: 'trig-route-1',
+    })
+    expect(await models.inbox.isRoutedToProject('p1', 'trig-route-1')).toBe(false)
+    await models.inbox.enqueue({
+      id: 'route-main-1',
+      type: 'project',
+      projectId: 'p1',
+      origin: 'main',
+      kind: 'notice',
+      message: 'run triage',
+      triggerId: 'trig-route-1',
+    })
+    expect(await models.inbox.isRoutedToProject('p1', 'trig-route-1')).toBe(true)
+    expect(await models.inbox.isRoutedToProject('p2', 'trig-route-1')).toBe(false)
+  })
 })
