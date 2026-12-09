@@ -1164,6 +1164,49 @@ const cases = {
     assert.match(notice.message, /排在在途回复后面的回复/)
     assert.match(notice.message, /earlier_delivery_pending/)
   },
+  /**
+   * 投递失败转 stalled 的回复不能继续占住触发：另一个角色补发时必须还能入队（issue #142）。
+   * 已经送达的回复仍然占位，去重语义不变。
+   */
+  async replySlotRelease() {
+    const p = await project('reply-slot-project')
+    await db.insertInto('channel').values({ id: 'github', name: 'GitHub', enabled: 0, host: null, createdAt: now }).onConflict(oc => oc.column('id').doNothing()).execute()
+    const threadId = 'github:reply-slot:1'
+    await db.thread.record({ id: threadId, channelId: 'github', refId: 'reply-slot:1', kind: 'issue', title: 'Reply slot', url: 'https://github.com/example/reply-slot/issues/1', createdAt: now, updatedAt: now, projectId: p.id, triage: 'claimed', triagedAt: now })
+    const triggerId = `${threadId}:comment:1`
+    await db.trigger.ingest({ id: triggerId, channelId: 'github', threadId, kind: 'comment', actorName: 'hairyf', human: 1, mentioned: 1, text: '改一下设置页', url: 'https://github.com/example/reply-slot/issues/1#issuecomment-1', at: now, ref: null })
+
+    const main = await session.activate(await session.create('main', {}))
+    const call = async (name, args) => {
+      const outcome = await runtime.ctx.tools.execute({
+        calls: [{ type: 'tool-call', id: `call-${name}`, name, arguments: JSON.stringify(args) }],
+        signal: AbortSignal.timeout(15000),
+        agent: main,
+      })
+      return {
+        failed: outcome.results[0].result.isError,
+        text: outcome.results[0].result.content.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n'),
+      }
+    }
+    const observed = await call('read_channel', { resource: `thread/${threadId}`, view: 'meta' })
+    assert.equal(observed.failed, false, `read_channel must mark the thread as observed: ${observed.text}`)
+
+    const failed = await db.inbox.enqueue({ id: 'reply:slot:failed', type: 'user', origin: 'project', kind: 'notice', projectId: p.id, threadId, triggerId, message: '项目编排的结果' })
+    await db.inbox.markStalled(failed.id, 'transport_unknown')
+    const retried = await call('reply_channel', { triggerId, text: '把没送达的结果补发给你' })
+    assert.equal(retried.failed, false, `reply_channel must accept a retry after a failed delivery: ${retried.text}`)
+    const queued = JSON.parse(retried.text)
+    assert.equal(queued.status, 'queued', 'a stalled reply must not keep suppressing another role')
+    const row = await db.inbox.findById(queued.id)
+    assert.equal(row?.status, 'pending')
+    assert.equal(row?.origin, 'main')
+
+    const delivered = await db.inbox.enqueue({ id: 'reply:slot:delivered', type: 'user', origin: 'project', kind: 'notice', projectId: p.id, threadId, triggerId, message: '已经送达的结果' })
+    await db.inbox.markDone(delivered.id, now)
+    const suppressed = await call('reply_channel', { triggerId, text: '再来一条' })
+    assert.equal(suppressed.failed, false, `a delivered reply must still hold the trigger: ${suppressed.text}`)
+    assert.equal(JSON.parse(suppressed.text).reason, 'another_role_already_replied')
+  },
   async workerSettlement() {
     const p = await project('settlement-project')
     await db.insertInto('channel').values({ id: 'github', name: 'GitHub', enabled: 0, host: null, createdAt: now }).onConflict(oc => oc.column('id').doNothing()).execute()
