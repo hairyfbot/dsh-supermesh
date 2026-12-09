@@ -17,7 +17,7 @@ export const neverBundle = [
 ]
 
 /** Platform modules and Node builtins the browser module table never resolves from a bundle. */
-export const clientNeverBundle = [...neverBundle, 'node:*']
+export const clientNeverBundle = [...neverBundle, 'node:*', /^dsh-unified-model(?:\/.*)?$/]
 
 /** Client-safe dependencies that must be inlined into the Client artifact. */
 export const clientAlwaysBundle = [/^@reause\//, /^react-if-lite$/]

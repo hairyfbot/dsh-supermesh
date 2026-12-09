@@ -1,10 +1,11 @@
+import type { ModelSelectionValue } from 'dsh-unified-model'
 import type { ReactNode, SVGProps } from 'react'
 import type { PatchApiSupermeshAgentModelBody } from '@/client/apis/index.type'
 import type { DshSupermeshKey } from '@/client/locale'
-import type { ModelSelectionValue } from '@/client/pages/setting/components/model-select'
 import type { AgentSettingsDraft, RoleName } from '@/client/pages/setting/model'
 import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ModelSelect } from 'dsh-unified-model'
 import { useEffect, useState } from 'react'
 import {
   getApiSupermeshAgentModel,
@@ -16,7 +17,6 @@ import {
 import { AgentIcon, GitForkIcon, Layers2Icon, UsersRoundIcon } from '@/client/components/icons'
 import { keys } from '@/client/config/query-keys'
 import { useTranslation } from '@/client/hooks/use-translation'
-import { ModelSelect } from '@/client/pages/setting/components/model-select'
 import { PresetSelect } from '@/client/pages/setting/components/preset-select'
 import { copyAgentSettings, sameAgentSettings, sameRoleModel } from '@/client/pages/setting/model'
 
@@ -202,7 +202,7 @@ export function Agents({ onNotice }: { onNotice: () => void }): ReactNode {
                 loading={catalog.isFetching}
                 error={catalog.error?.message ?? null}
                 onReload={() => { void catalog.refetch() }}
-                onSelect={(selection) => {
+                onChange={(selection) => {
                   change(role, selection)
                   return Promise.resolve(true)
                 }}
