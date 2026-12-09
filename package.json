@@ -27,6 +27,7 @@
   "exports": {
     ".": "./dist/index.js",
     "./client": "./dist/client.cjs",
+    "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
   "main": "./dist/index.js",
@@ -37,6 +38,7 @@
     "assets",
     "cordis.patch.yml",
     "dist",
+    "locale",
     "src/client/components/icons.licenses.md",
     "src/client/components/icons.sources.md",
     "src/main.css"

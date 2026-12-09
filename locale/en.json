@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Supermesh Orchestrator",
+    "description": "Turns GitHub and GitLab issues, PRs, and comments into tasks for isolated worktree workers that implement changes, open PRs, and report back for review."
+  }
+}
